@@ -2,138 +2,140 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
-    @AppStorage("host") private var host = ""
-    @AppStorage("port") private var port = 50505
     @AppStorage("sensitivity") private var sensitivity = 900.0
+    @AppStorage("trackpadSpeed") private var trackpadSpeed = 2.0
+    @AppStorage("scrollSpeed") private var scrollSpeed = 4.0
+    @AppStorage("naturalScroll") private var naturalScroll = true
+    @AppStorage("tapToDrag") private var tapToDrag = true
 
-    @StateObject private var client = UDPClient()
+    @StateObject private var link = MouseLink()
     @State private var motion = MotionPointer()
+    @State private var mapper = TrackpadMapper()
     @State private var pointerOn = false
-    @FocusState private var editingHost: Bool
+    @State private var showSettings = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(spacing: 16) {
-            connectionSection
-            sensitivitySection
-
-            Toggle(isOn: $pointerOn) {
-                Label("포인터 움직이기", systemImage: "cursorarrow.motionlines")
-                    .font(.headline)
-            }
-            .disabled(!motion.isAvailable)
-
-            ScrollPad { amount in client.send("S \(amount)") }
-                .frame(maxHeight: .infinity)
-
-            HStack(spacing: 12) {
-                MouseButton(title: "좌클릭") { down in client.send(down ? "D L" : "U L") }
-                MouseButton(title: "우클릭") { down in client.send(down ? "D R" : "U R") }
-            }
-            .frame(height: 180)
+        NavigationStack {
+            trackpad
+                .padding([.horizontal, .bottom], 12)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) { statusLabel }
+                    ToolbarItem(placement: .navigationBarTrailing) { gyroButton }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { showSettings = true } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("설정")
+                    }
+                }
+                .sheet(isPresented: $showSettings) {
+                    SettingsView(link: link, pointerOn: $pointerOn)
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                }
         }
-        .padding()
         .onAppear(perform: setUp)
-        .onChange(of: pointerOn) { on in
-            on ? motion.start() : motion.stop()
-            UIApplication.shared.isIdleTimerDisabled = on   // 사용 중 화면 꺼짐 방지
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                link.start()
+            } else if phase == .background {
+                pointerOn = false
+                link.stop()
+            }
         }
+        .onChange(of: pointerOn) { on in on ? motion.start() : motion.stop() }
         .onChange(of: sensitivity) { value in motion.sensitivity = value }
+        .onChange(of: link.isConnected) { connected in
+            UIApplication.shared.isIdleTimerDisabled = connected   // 연결 중에는 화면 꺼짐 방지
+        }
     }
 
     // MARK: - 화면 구성
 
-    private var connectionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                TextField("PC 주소 (예: 192.168.0.10)", text: $host)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($editingHost)
-                TextField("포트", value: $port, format: .number.grouping(.never))
-                    .keyboardType(.numberPad)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 80)
-                    .focused($editingHost)
-                Button("연결") {
-                    editingHost = false
-                    client.connect(host: host, port: port)
-                }
-                .buttonStyle(.borderedProminent)
+    private var trackpad: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 28)
+                .fill(Color(.secondarySystemBackground))
+            VStack(spacing: 10) {
+                Label("한 손가락으로 밀어서 포인터 이동", systemImage: "hand.point.up.left")
+                Label("탭: 좌클릭 · 1초 누르기: 우클릭", systemImage: "hand.tap")
+                Label("두 손가락으로 위아래: 스크롤", systemImage: "arrow.up.and.down")
             }
-            Label(client.isConnected ? "PC와 연결됨" : "연결 안 됨 (PC에서 서버를 켜 주세요)",
-                  systemImage: client.isConnected ? "checkmark.circle.fill" : "xmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(client.isConnected ? .green : .secondary)
+            .font(.footnote)
+            .foregroundStyle(.tertiary)
+            .allowsHitTesting(false)
+            TrackpadView(tapToDrag: tapToDrag, onEvent: handle)
         }
     }
 
-    private var sensitivitySection: some View {
-        VStack(alignment: .leading) {
-            Text("감도 \(Int(sensitivity))").font(.subheadline)
-            Slider(value: $sensitivity, in: 200...2500, step: 50)
+    private var statusLabel: some View {
+        Button { showSettings = true } label: {
+            HStack(spacing: 6) {
+                if link.isConnected {
+                    Circle().fill(.green).frame(width: 8, height: 8)
+                    Text(link.current?.name ?? "")
+                } else {
+                    ProgressView().controlSize(.small)
+                    Text("PC 찾는 중…")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(link.isConnected ? .primary : .secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: 200, alignment: .leading)
         }
     }
+
+    private var gyroButton: some View {
+        Button { pointerOn.toggle() } label: {
+            Image(systemName: "gyroscope")
+                .foregroundStyle(pointerOn ? Color.white : Color.accentColor)
+                .padding(6)
+                .background(Circle().fill(pointerOn ? Color.accentColor : Color.clear))
+        }
+        .disabled(!motion.isAvailable)
+        .accessibilityLabel(pointerOn ? "폰 움직임으로 포인터 이동 끄기" : "폰 움직임으로 포인터 이동 켜기")
+    }
+
+    // MARK: - 동작
 
     private func setUp() {
         motion.sensitivity = sensitivity
-        let sender = client
+        let sender = link
         motion.onMove = { dx, dy in sender.send("M \(dx) \(dy)") }
-        if !host.isEmpty {
-            client.connect(host: host, port: port)
+        link.start()
+    }
+
+    private func handle(_ event: TrackpadEvent) {
+        switch event {
+        case let .move(dx, dy, dt):
+            if let (x, y) = mapper.pixels(dx: dx, dy: dy, dt: dt, speed: trackpadSpeed) {
+                link.send("M \(x) \(y)")
+            }
+        case let .scroll(dy):
+            if let amount = mapper.wheel(dy: dy, speed: scrollSpeed, natural: naturalScroll) {
+                link.send("S \(amount)")
+            }
+        case .leftClick:
+            haptic(.light)
+            link.send("D L\nU L")
+        case .rightClick:
+            haptic(.heavy)
+            link.send("D R\nU R")
+        case .dragStart:
+            haptic(.medium)
+            link.send("D L")
+        case .dragEnd:
+            // 버튼이 눌린 채로 남지 않게 두 번 보낸다 (서버는 중복을 무시함)
+            link.send("U L")
+            link.send("U L")
         }
     }
-}
 
-/// 누르고 있는 동안 버튼이 눌린 상태 → 드래그도 가능
-struct MouseButton: View {
-    let title: String
-    let onChange: (_ isDown: Bool) -> Void
-    @State private var pressed = false
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 24)
-            .fill(pressed ? Color.accentColor.opacity(0.7) : Color.gray.opacity(0.2))
-            .overlay(Text(title).font(.title2.bold()))
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        guard !pressed else { return }
-                        pressed = true
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        onChange(true)
-                    }
-                    .onEnded { _ in
-                        pressed = false
-                        onChange(false)
-                    }
-            )
-    }
-}
-
-/// 위아래로 문지르면 스크롤 (터치스크린처럼 손가락 방향대로 화면이 움직임)
-struct ScrollPad: View {
-    let onScroll: (Int) -> Void
-    @State private var lastY: CGFloat?
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 24)
-            .strokeBorder(Color.gray.opacity(0.4), style: StrokeStyle(lineWidth: 2, dash: [8]))
-            .overlay(
-                Label("위아래로 밀어서 스크롤", systemImage: "arrow.up.and.down")
-                    .foregroundStyle(.secondary)
-            )
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let y = value.translation.height
-                        let delta = y - (lastY ?? y)
-                        lastY = y
-                        let amount = Int(delta * 4)
-                        if amount != 0 { onScroll(amount) }
-                    }
-                    .onEnded { _ in lastY = nil }
-            )
+    private func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
+        UIImpactFeedbackGenerator(style: style).impactOccurred()
     }
 }

@@ -3,7 +3,13 @@ import SwiftUI
 /// 우상단 설정 버튼으로 여는 바텀시트
 struct SettingsView: View {
     @ObservedObject var link: MouseLink
+    @ObservedObject var store: GameBoxStore
     @Binding var pointerOn: Bool
+    /// 게임박스 탭에서 열었으면 게임박스 설정을 맨 위에 보여 준다
+    var gameTab = false
+
+    @AppStorage("showHints") private var showHints = false
+    @AppStorage("lockPaging") private var lockPaging = false
 
     @AppStorage("sensitivity") private var sensitivity = 900.0
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 2.0
@@ -20,8 +26,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if gameTab { gameBoxSection }
                 connectionSection
                 manualSection
+                if !gameTab { gameBoxSection }
 
                 Section("트랙패드") {
                     SliderRow(title: "포인터 속도", value: $trackpadSpeed, range: 0.5...5, step: 0.1)
@@ -51,6 +59,29 @@ struct SettingsView: View {
                 manualPort = Int(link.port)
             }
         }
+    }
+
+    private var gameBoxSection: some View {
+        Section {
+            Toggle("힌트 보기", isOn: $showHints)
+            Toggle("페이지 넘김 잠금", isOn: $lockPaging)
+            Stepper("행 \(store.current.rows)개", value: layoutBinding(\.rows), in: 1...8)
+            Stepper("열 \(store.current.columns)개", value: layoutBinding(\.columns), in: 1...8)
+            SliderRow(title: "간격", value: layoutBinding(\.spacing), range: 0...30, step: 1)
+            SliderRow(title: "아이콘 크기", value: layoutBinding(\.iconSize), range: 14...60, step: 1)
+        } header: {
+            Text("게임박스 · \(store.current.name)")
+        } footer: {
+            Text("행·열·간격·아이콘 크기는 프리셋마다 따로 저장돼요. 페이지 넘김을 잠그면 버튼을 누른 채 손가락이 밀려도 페이지가 넘어가지 않아요.")
+        }
+    }
+
+    /// 현재 프리셋의 배치 값을 바꾸는 바인딩 (행·열을 줄이면 밖으로 나간 버튼은 빈칸으로 옮김)
+    private func layoutBinding<Value>(_ keyPath: WritableKeyPath<GamePreset, Value>) -> Binding<Value> {
+        Binding(
+            get: { store.current[keyPath: keyPath] },
+            set: { value in store.updateLayout { $0[keyPath: keyPath] = value } }
+        )
     }
 
     private var connectionSection: some View {

@@ -18,6 +18,15 @@ final class MouseLink: ObservableObject {
     @Published private(set) var servers: [Server] = []
     @Published private(set) var isScanning = false
 
+    /// 게임박스 버튼을 만들 때 PC 키보드로 누른 키를 감지하는 상태
+    enum CaptureState: Equatable {
+        case idle, waiting
+        case captured(GameAction)
+        case failed(String)
+    }
+    @Published private(set) var capture = CaptureState.idle
+    private var captureTimeout: DispatchWorkItem?
+
     private(set) var port: UInt16
 
     private let defaults = UserDefaults.standard
@@ -191,7 +200,48 @@ final class MouseLink: ObservableObject {
         }
     }
 
+    // MARK: - PC 키 감지
+
+    func startCapture() {
+        captureTimeout?.cancel()
+        capture = .waiting
+        send("CAPTURE")
+        let timeout = DispatchWorkItem { [weak self] in
+            if self?.capture == .waiting { self?.capture = .failed("PC에서 응답이 없어요. 서버가 최신인지 확인해 주세요.") }
+        }
+        captureTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: timeout)
+    }
+
+    func stopCapture() {
+        captureTimeout?.cancel()
+        if capture == .waiting { send("CAPTURE_STOP") }
+        capture = .idle
+    }
+
+    private func handleCapture(_ text: String) {
+        captureTimeout?.cancel()
+        if text.hasPrefix("CAPTURED ") {
+            // CAPTURED vk scan ext mods 이름...
+            let parts = text.split(separator: " ", maxSplits: 5).map(String.init)
+            guard parts.count == 6, let vk = Int(parts[1]), let scan = Int(parts[2]),
+                  let ext = Int(parts[3]), let mods = Int(parts[4]) else { return }
+            capture = .captured(GameAction(kind: .key, vk: vk, scan: scan, ext: ext != 0, mods: mods, name: parts[5]))
+        } else {
+            let reason = text.dropFirst("CAPTURE_FAIL".count).trimmingCharacters(in: .whitespaces)
+            switch reason {
+            case "permission": capture = .failed("PC 서버에 키 감지 권한이 없어요. (Mac: 손쉬운 사용 권한)")
+            case "unsupported": capture = .failed("이 PC에서는 키 감지를 지원하지 않아요. 목록에서 골라 주세요.")
+            default: capture = .failed("시간이 지나서 감지를 멈췄어요.")
+            }
+        }
+    }
+
     private func handleReply(_ text: String, from host: String) {
+        if text.hasPrefix("CAPTURED ") || text.hasPrefix("CAPTURE_FAIL") {
+            if host == current?.host, capture == .waiting { handleCapture(text) }
+            return
+        }
         if text == "PONG" {
             guard host == current?.host else { return }
             lastPong = Date()

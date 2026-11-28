@@ -13,18 +13,32 @@ struct ContentView: View {
     @State private var mapper = TrackpadMapper()
     @State private var pointerOn = false
     @State private var showSettings = false
+    @State private var showKeyboard = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
-            trackpad
-                .padding([.horizontal, .bottom], 12)
+            VStack(spacing: 0) {
+                trackpad
+                    .padding([.horizontal, .bottom], 12)
+                if showKeyboard {
+                    KeyboardSheet(link: link) { showKeyboard = false }
+                        .transition(.move(edge: .bottom))
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: showKeyboard)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) { statusLabel }
                     ToolbarItem(placement: .navigationBarTrailing) { gyroButton }
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button { showSettings = true } label: {
+                        Button { showKeyboard.toggle() } label: {
+                            Image(systemName: "keyboard")
+                        }
+                        .accessibilityLabel(showKeyboard ? "키보드 닫기" : "키보드 열기")
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button(action: openSettings) {
                             Image(systemName: "gearshape")
                         }
                         .accessibilityLabel("설정")
@@ -74,7 +88,7 @@ struct ContentView: View {
     }
 
     private var statusLabel: some View {
-        Button { showSettings = true } label: {
+        Button(action: openSettings) {
             HStack(spacing: 6) {
                 if link.isConnected {
                     Circle().fill(.green).frame(width: 8, height: 8)
@@ -88,7 +102,7 @@ struct ContentView: View {
             .foregroundStyle(link.isConnected ? .primary : .secondary)
             .lineLimit(1)
             .truncationMode(.middle)
-            .frame(maxWidth: 200, alignment: .leading)
+            .frame(maxWidth: 140, alignment: .leading)
         }
     }
 
@@ -104,6 +118,11 @@ struct ContentView: View {
     }
 
     // MARK: - 동작
+
+    private func openSettings() {
+        showKeyboard = false
+        showSettings = true
+    }
 
     private func setUp() {
         motion.sensitivity = sensitivity

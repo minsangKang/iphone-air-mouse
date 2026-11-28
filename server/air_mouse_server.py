@@ -15,6 +15,8 @@
     S n          휠 스크롤 (양수 = 위로, 120 = 한 칸)
     Z n          n단계 확대(양수) / 축소(음수)
                  Windows: Ctrl + 휠 (포인터 아래 창) / macOS: ⌘+ / ⌘- (앞에 있는 창)
+    T text       글자 입력 (한글 등 유니코드 그대로, T 뒤 한 칸 다음부터 줄 끝까지)
+    K name [n]   특수 키 n번 (enter, newline = Shift+Enter, backspace)
     QUIT         서버 종료 (이 PC 안에서 보낸 것만 받음)
 
 실행 옵션
@@ -34,6 +36,7 @@ DEFAULT_PORT = 50505
 MAX_MOVE = 2000  # 한 번에 움직일 수 있는 최대 픽셀 (이상한 값 방어)
 MAX_SCROLL = 1200
 MAX_ZOOM_STEPS = 10
+MAX_KEY_REPEAT = 100
 HOLD_TIMEOUT = 3.0  # 버튼이 눌린 채로 이 시간 동안 신호가 없으면 자동으로 뗀다
 BUTTONS = ("L", "R", "M")
 
@@ -50,7 +53,10 @@ class WindowsMouse:
     MOVE = 0x0001
     WHEEL = 0x0800
     KEY_UP = 0x0002
+    KEY_UNICODE = 0x0004
     VK_CONTROL = 0x11
+    KEYS = {"enter": 0x0D, "backspace": 0x08}
+    VK_SHIFT = 0x10
     BUTTON_FLAGS = {
         "L": (0x0002, 0x0004),  # (누름, 뗌)
         "R": (0x0008, 0x0010),
@@ -113,6 +119,34 @@ class WindowsMouse:
         inp.u.ki = self._KEYBDINPUT(vk, 0, self.KEY_UP if up else 0, 0, 0)
         self._send_input(1, self._ctypes.byref(inp), self._ctypes.sizeof(inp))
 
+    def type_text(self, text):
+        # 유니코드로 보내면 PC의 한/영 상태나 자판 배열과 상관없이 글자 그대로 입력된다
+        units = text.encode("utf-16-le")
+        inputs = []
+        for i in range(0, len(units), 2):
+            code = int.from_bytes(units[i:i + 2], "little")
+            for flags in (self.KEY_UNICODE, self.KEY_UNICODE | self.KEY_UP):
+                inp = self._INPUT(self.INPUT_KEYBOARD)
+                inp.u.ki = self._KEYBDINPUT(0, code, flags, 0, 0)
+                inputs.append(inp)
+        if inputs:
+            array = (self._INPUT * len(inputs))(*inputs)
+            self._send_input(len(inputs), array, self._ctypes.sizeof(self._INPUT))
+
+    def press(self, name, count):
+        # newline = Shift+Enter (채팅 앱에서 보내지 않고 줄만 바꿈)
+        shift = name == "newline"
+        vk = self.KEYS["enter" if shift else name]
+        if shift:
+            self._key(self.VK_SHIFT, up=False)
+        try:
+            for _ in range(count):
+                self._key(vk, up=False)
+                self._key(vk, up=True)
+        finally:
+            if shift:
+                self._key(self.VK_SHIFT, up=True)
+
     def zoom(self, steps):
         # Ctrl을 누른 채 휠을 굴리면 대부분의 앱(브라우저, 오피스, 탐색기 등)이 확대/축소한다
         self._key(self.VK_CONTROL, up=False)
@@ -143,6 +177,9 @@ class MacMouse:
     DOUBLE_CLICK_DISTANCE = 5
     KEY_EQUAL, KEY_MINUS = 24, 27  # ⌘= 확대, ⌘- 축소
     KEY_COMMAND = 55
+    KEYS = {"enter": 36, "backspace": 51}
+    KEY_SHIFT = 56
+    FLAG_SHIFT = 0x00020000
     FLAG_COMMAND = 0x00100000
 
     def __init__(self):
@@ -181,6 +218,9 @@ class MacMouse:
         cg.CGEventCreateKeyboardEvent.restype = c_void_p
         cg.CGEventSetFlags.argtypes = [c_void_p, ctypes.c_uint64]
         cg.CGEventSetFlags.restype = None
+        cg.CGEventKeyboardSetUnicodeString.argtypes = [
+            c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_uint16)]
+        cg.CGEventKeyboardSetUnicodeString.restype = None
         cg.CGEventPost.argtypes = [c_uint32, c_void_p]
         cg.CGEventPost.restype = None
         cg.CGGetDisplaysWithPoint.argtypes = [
@@ -277,6 +317,34 @@ class MacMouse:
         self._cg.CGEventPost(self.HID_EVENT_TAP, event)
         self._cf.CFRelease(event)
 
+    def type_text(self, text):
+        # 글자마다 유니코드 문자열을 실은 키 이벤트를 보낸다 (자판 배열과 상관없이 그 글자가 입력됨)
+        ctypes = self._ctypes
+        for ch in text:
+            units = ch.encode("utf-16-le")
+            chars = (ctypes.c_uint16 * (len(units) // 2)).from_buffer_copy(units)
+            for down in (True, False):
+                event = self._cg.CGEventCreateKeyboardEvent(None, 0, down)
+                self._cg.CGEventSetFlags(event, 0)
+                self._cg.CGEventKeyboardSetUnicodeString(event, len(chars), chars)
+                self._cg.CGEventPost(self.HID_EVENT_TAP, event)
+                self._cf.CFRelease(event)
+
+    def press(self, name, count):
+        # newline = Shift+Enter. ⌘ 확대와 마찬가지로 Shift 키 자체도 눌렀다 떼야 눌린 채로 남지 않는다
+        shift = name == "newline"
+        code = self.KEYS["enter" if shift else name]
+        flags = self.FLAG_SHIFT if shift else 0
+        if shift:
+            self._key(self.KEY_SHIFT, True, flags)
+        try:
+            for _ in range(count):
+                self._key(code, True, flags)
+                self._key(code, False, flags)
+        finally:
+            if shift:
+                self._key(self.KEY_SHIFT, False, 0)
+
     def zoom(self, steps):
         # 트랙패드 핀치 이벤트는 공개 API로 만들 수 없어서 확대/축소 단축키를 보낸다.
         # ⌘ 키 자체를 눌렀다 떼는 이벤트까지 보내야 한다. 빠뜨리면 macOS가 ⌘를 계속 누른 것으로 보고
@@ -333,6 +401,12 @@ class DryRunMouse:
 
     def zoom(self, steps):
         print(f"zoom {steps}")
+
+    def type_text(self, text):
+        print(f"type {text!r}")
+
+    def press(self, name, count):
+        print(f"key {name} x{count}")
 
 
 def clamp(value, limit):
@@ -396,6 +470,11 @@ class CommandHandler:
 
     def handle(self, line, local=False):
         """명령을 처리하고, 답장이 필요하면 bytes를 돌려준다."""
+        if line.startswith("T "):
+            # 글자 입력은 공백도 내용이라 자르지 않는다
+            if line[2:]:
+                self.mouse.type_text(line[2:])
+            return None
         parts = line.strip().split()
         if not parts:
             return None
@@ -426,6 +505,11 @@ class CommandHandler:
                 steps = clamp(int(args[0]), MAX_ZOOM_STEPS)
                 if steps:
                     self.mouse.zoom(steps)
+            elif cmd == "K" and len(args) in (1, 2):
+                name = args[0].lower()
+                count = max(1, min(int(args[1]) if len(args) == 2 else 1, MAX_KEY_REPEAT))
+                if name in ("enter", "newline", "backspace"):
+                    self.mouse.press(name, count)
         except ValueError:
             pass  # 숫자가 아닌 값은 무시
         return None

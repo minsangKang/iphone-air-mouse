@@ -25,7 +25,9 @@ let package = Package(
                 .phone
             ],
             supportedInterfaceOrientations: [
-                .portrait
+                .portrait,
+                .landscapeRight,
+                .landscapeLeft
             ],
             capabilities: [
                 .localNetwork(purposeString: "같은 Wi-Fi에 있는 PC로 마우스 신호를 보내기 위해 필요합니다.", bonjourServiceTypes: [])

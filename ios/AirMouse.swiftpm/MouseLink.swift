@@ -84,9 +84,12 @@ final class MouseLink: ObservableObject {
     func connect(host: String, port newPort: Int) -> Bool {
         let host = host.trimmingCharacters(in: .whitespaces)
         guard Self.parseIPv4(host) != nil else { return false }
-        if (1...65535).contains(newPort) {
+        if (1...65535).contains(newPort), UInt16(newPort) != port {
             lock.withLock { port = UInt16(newPort) }
             defaults.set(newPort, forKey: "port")
+            // 같은 PC라도 포트가 바뀌면 연결을 처음부터 다시 확인
+            isConnected = false
+            lastPong = .distantPast
         }
         connect(to: servers.first { $0.host == host } ?? Server(host: host, name: host))
         return true

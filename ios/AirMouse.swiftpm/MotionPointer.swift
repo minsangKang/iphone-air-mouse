@@ -1,5 +1,6 @@
 import CoreMotion
 import Foundation
+import UIKit
 
 /// 자이로스코프(회전 속도)를 읽어 커서 이동량(픽셀)으로 바꾼다.
 ///
@@ -13,6 +14,14 @@ final class MotionPointer {
     var onMove: ((Int, Int) -> Void)?
 
     var isAvailable: Bool { manager.isDeviceMotionAvailable }
+
+    /// 화면 방향. 가로로 들면 "위아래" 회전축이 달라진다. (메인 스레드에서 설정)
+    var orientation: UIInterfaceOrientation {
+        get { lock.withLock { _orientation } }
+        set { lock.withLock { _orientation = newValue } }
+    }
+    private var _orientation = UIInterfaceOrientation.portrait
+    private let lock = NSLock()
 
     private let manager = CMMotionManager()
     private let queue: OperationQueue = {
@@ -60,9 +69,17 @@ final class MotionPointer {
 
         // 바닥 기준 좌우 회전 속도 (위쪽 방향 = 중력의 반대)
         let yawRate = -(rate.x * g.x + rate.y * g.y + rate.z * g.z) / gLength
+        // 위아래: 화면의 좌우 방향을 축으로 돈 속도 (세로면 기기 x축, 가로면 기기 y축)
+        let pitchRate: Double
+        switch orientation {
+        case .landscapeLeft: pitchRate = rate.y        // 홈 쪽(하단)이 왼쪽
+        case .landscapeRight: pitchRate = -rate.y      // 홈 쪽(하단)이 오른쪽
+        case .portraitUpsideDown: pitchRate = -rate.x
+        default: pitchRate = rate.x
+        }
         // 화면 좌표: 왼쪽으로 돌리면 x 감소, 위로 들면 y 감소
         let vx = applyDeadZone(-yawRate)
-        let vy = applyDeadZone(-rate.x)
+        let vy = applyDeadZone(-pitchRate)
 
         smoothX = smoothX * smoothing + vx * (1 - smoothing)
         smoothY = smoothY * smoothing + vy * (1 - smoothing)

@@ -6,6 +6,8 @@ enum TrackpadEvent {
     case move(dx: CGFloat, dy: CGFloat, dt: TimeInterval)
     /// 두 손가락 위아래 이동 (pt 단위)
     case scroll(dy: CGFloat)
+    /// 두 손가락 벌리기(+) / 오므리기(-) 단계
+    case zoom(steps: Int)
     case leftClick
     case rightClick
     /// 두 번 탭한 뒤 누른 채로 끌기
@@ -17,6 +19,8 @@ enum TrackpadEvent {
 struct TrackpadView: UIViewRepresentable {
     var tapToDrag: Bool
     var onEvent: (TrackpadEvent) -> Void
+    /// 화면이 가로/세로로 돌아갈 때 호출된다
+    var onOrientationChange: (UIInterfaceOrientation) -> Void = { _ in }
 
     func makeUIView(context: Context) -> TrackpadSurface {
         let view = TrackpadSurface()
@@ -28,21 +32,41 @@ struct TrackpadView: UIViewRepresentable {
     func updateUIView(_ view: TrackpadSurface, context: Context) {
         view.onEvent = onEvent
         view.tapToDrag = tapToDrag
+        view.onOrientationChange = onOrientationChange
     }
 }
 
 /// - 한 손가락으로 끌기: 포인터 이동
 /// - 두 손가락으로 위아래: 스크롤
+/// - 두 손가락 벌리기/오므리기: 확대/축소
 /// - 짧게 탭: 좌클릭 / 1초 누르기: 우클릭
 /// - 탭 후 바로 다시 눌러 끌기: 드래그 (눌렀다 바로 떼면 더블클릭)
 final class TrackpadSurface: UIView {
     var onEvent: ((TrackpadEvent) -> Void)?
+    var onOrientationChange: ((UIInterfaceOrientation) -> Void)?
     var tapToDrag = true
+    private var orientation: UIInterfaceOrientation?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // 회전이 끝나면 크기가 바뀌면서 여기가 불린다
+        guard let current = window?.windowScene?.interfaceOrientation, current != orientation else { return }
+        orientation = current
+        onOrientationChange?(current)
+    }
 
     private let tapMaxDuration: TimeInterval = 0.35
     private let longPressDuration: TimeInterval = 1.0
     private let doubleTapWindow: TimeInterval = 0.3
     private let moveTolerance: CGFloat = 10   // 이보다 덜 움직이면 탭/길게 누르기로 본다
+    private let zoomStepRatio = 1.25          // 손가락 간격이 이 비율만큼 바뀔 때마다 한 단계 확대/축소
+
+    /// 두 손가락 제스처는 처음 움직임을 보고 스크롤인지 확대/축소인지 정한 뒤 끝날 때까지 유지한다
+    private enum TwoFingerMode { case undecided, scroll, zoom }
+    private var twoFingerMode = TwoFingerMode.undecided
+    private var twoFingerStartCentroid = CGPoint.zero
+    private var twoFingerStartSpread: CGFloat = 0
+    private var zoomStepsSent = 0
 
     private var active = Set<UITouch>()
     private var origins: [ObjectIdentifier: CGPoint] = [:]
@@ -93,7 +117,7 @@ final class TrackpadSurface: UIView {
             if active.count == 1 {
                 onEvent?(.move(dx: dx, dy: dy, dt: now - lastTime))
             } else {
-                onEvent?(.scroll(dy: dy))
+                handleTwoFingers(centroid: centroid, dy: dy)
             }
         }
         lastCentroid = centroid
@@ -103,6 +127,42 @@ final class TrackpadSurface: UIView {
             moved = true
             cancelLongPress()
         }
+    }
+
+    private func handleTwoFingers(centroid: CGPoint, dy: CGFloat) {
+        if twoFingerMode == .undecided {
+            let slide = hypot(centroid.x - twoFingerStartCentroid.x, centroid.y - twoFingerStartCentroid.y)
+            let spreadChange = abs(spread() - twoFingerStartSpread)
+            if active.count == 2, spreadChange > 24, spreadChange > slide {
+                twoFingerMode = .zoom
+            } else if slide > 12 {
+                twoFingerMode = .scroll
+                // 판단하는 동안 움직인 만큼 한 번에 스크롤
+                onEvent?(.scroll(dy: centroid.y - twoFingerStartCentroid.y))
+                return
+            }
+        }
+        switch twoFingerMode {
+        case .scroll:
+            onEvent?(.scroll(dy: dy))
+        case .zoom:
+            guard active.count == 2, twoFingerStartSpread > 0 else { return }
+            let scale = Double(spread() / twoFingerStartSpread)
+            let steps = Int((log(scale) / log(zoomStepRatio)).rounded(.towardZero))
+            if steps != zoomStepsSent {
+                onEvent?(.zoom(steps: steps - zoomStepsSent))
+                zoomStepsSent = steps
+            }
+        case .undecided:
+            break
+        }
+    }
+
+    /// 두 손가락 사이 거리 (손가락이 셋 이상이면 처음 두 개)
+    private func spread() -> CGFloat {
+        let points = active.prefix(2).map { $0.location(in: self) }
+        guard points.count == 2 else { return 0 }
+        return hypot(points[0].x - points[1].x, points[0].y - points[1].y)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -158,6 +218,11 @@ final class TrackpadSurface: UIView {
     private func resetTracking(at time: TimeInterval) {
         lastCentroid = centroid()
         lastTime = time
+        // 손가락 수가 바뀌면 두 손가락 제스처를 처음부터 다시 판단
+        twoFingerMode = active.count > 2 ? .scroll : .undecided
+        twoFingerStartCentroid = lastCentroid ?? .zero
+        twoFingerStartSpread = spread()
+        zoomStepsSent = 0
     }
 
     private func centroid() -> CGPoint? {

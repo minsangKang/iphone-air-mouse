@@ -1,10 +1,10 @@
 # iPhone Air Mouse
 
-아이폰을 손에 들고 움직이면 Windows PC의 마우스 포인터가 따라 움직이는 앱이에요.
+아이폰을 트랙패드처럼 쓰거나 손에 들고 움직여서 Windows PC나 Mac의 마우스를 조작하는 앱이에요.
 
 ```
-[아이폰 앱] --(같은 Wi-Fi, UDP)--> [Windows 서버] --> 마우스 이동 / 클릭 / 스크롤
- 자이로 센서 + 버튼                  SendInput API
+[아이폰 앱] --(같은 Wi-Fi, UDP)--> [PC 서버] --> 마우스 이동 / 클릭 / 스크롤
+ 트랙패드 + 자이로 센서             Windows: SendInput / macOS: Quartz 이벤트
 ```
 
 ## 폴더 구성
@@ -12,19 +12,28 @@
 | 경로 | 설명 |
 |---|---|
 | `ios/AirMouse.swiftpm/` | 아이폰 앱 (SwiftUI). Xcode나 iPad의 Swift Playgrounds로 열어요 |
-| `windows/air_mouse_server.py` | Windows 수신 서버. 파이썬만 있으면 돼요 (추가 설치 없음) |
-| `windows/install_autostart.bat` | 로그인할 때 서버가 창 없이 자동으로 켜지게 등록 (처음 한 번만) |
-| `windows/uninstall_autostart.bat` | 자동 실행 해제 + 실행 중인 서버 끄기 |
-| `windows/run_server.bat` | 창을 띄워서 수동 실행 (문제 확인용) |
+| `server/air_mouse_server.py` | PC 수신 서버 (Windows·macOS 공용). 파이썬만 있으면 돼요 (추가 설치 없음) |
+| `server/install_autostart.bat` / `.command` | 로그인할 때 서버가 창 없이 자동으로 켜지게 등록 (처음 한 번만) |
+| `server/uninstall_autostart.bat` / `.command` | 자동 실행 해제 + 실행 중인 서버 끄기 |
+| `server/run_server.bat` / `.command` | 창을 띄워서 수동 실행 (문제 확인용) |
+
+`.bat`은 Windows용, `.command`는 Mac용이에요. 둘 다 더블클릭으로 실행해요.
 
 ## 사용 방법
 
-### 1. Windows에서 서버 자동 실행 등록 (처음 한 번만)
+### 1-A. Windows에서 서버 자동 실행 등록 (처음 한 번만)
 1. [Python 3](https://www.python.org/downloads/)을 설치해요.
-2. `windows/install_autostart.bat`을 더블클릭해요.
+2. `server/install_autostart.bat`을 더블클릭해요.
 3. 방화벽 창이 뜨면 **개인 네트워크 허용**을 눌러요.
 
-이후로는 Windows에 로그인하면 서버가 알아서 켜져요. 더블클릭할 필요가 없어요.
+이후로는 Windows에 로그인하면 서버가 알아서 켜져요.
+
+### 1-B. Mac에서 서버 자동 실행 등록 (처음 한 번만)
+1. `server/install_autostart.command`를 더블클릭해요. (파이썬이 없으면 설치 창이 떠요)
+2. **손쉬운 사용** 권한 창이 뜨면 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 `python3`를 켜요.
+3. `install_autostart.command`를 **한 번 더** 실행해요. (권한은 서버를 다시 켜야 적용돼요)
+
+이후로는 Mac에 로그인하면 서버가 알아서 켜져요. 로그는 `~/Library/Logs/AirMouse.log`에 남아요.
 
 ### 2. 아이폰에 앱 설치하기
 1. Mac에서 `ios/AirMouse.swiftpm`을 Xcode로 열어요.
@@ -37,7 +46,7 @@
 
 ## 앱 사용법
 
-화면 전체가 노트북 트랙패드예요.
+화면 전체가 노트북 트랙패드예요. 세로·가로 모두 쓸 수 있어요.
 
 | 동작 | 결과 |
 |---|---|
@@ -45,10 +54,15 @@
 | 짧게 탭 | 좌클릭 |
 | 1초 누르고 있기 | 우클릭 |
 | 두 손가락으로 위아래 | 스크롤 |
+| 두 손가락 벌리기 / 오므리기 | 확대 / 축소 |
 | 탭하고 바로 다시 눌러서 끌기 | 드래그 (끄지 않고 떼면 더블클릭) |
 | 상단 자이로 버튼 | 폰을 움직여서 포인터 이동 켜기/끄기 |
 
 포인터·스크롤 속도, 스크롤 방향, 자이로 감도는 우상단 ⚙︎ 설정에서 바꿀 수 있어요.
+
+확대·축소는 OS마다 방식이 달라요.
+- **Windows**: Ctrl + 휠을 보내요. 포인터 아래에 있는 창이 확대돼요.
+- **Mac**: 핀치 동작은 공개 API로 만들 수 없어서 ⌘+ / ⌘− 단축키를 보내요. 앞에 있는 창이 단계별로 확대돼요.
 
 ## 통신 형식 (UDP, 기본 포트 50505)
 
@@ -59,6 +73,7 @@
 | `M dx dy` | 커서를 dx, dy 픽셀만큼 이동 |
 | `D L` / `U L` | 왼쪽 버튼 누름 / 뗌 (`R` 오른쪽, `M` 가운데) |
 | `S n` | 휠 스크롤 (양수 = 위, 120 = 한 칸) |
+| `Z n` | n단계 확대(양수) / 축소(음수) |
 | `QUIT` | 서버 종료 (PC 안에서 보낸 것만) |
 
 앱은 Wi-Fi 대역의 모든 주소(보통 254개)에 `HELLO`를 보내서 서버를 찾아요. iOS에서 브로드캐스트를 쓰려면 Apple 승인 권한이 따로 필요해서 이 방식을 써요.
@@ -66,5 +81,7 @@
 ## 주의할 점
 
 - 같은 Wi-Fi에 있는 기기라면 누구나 이 서버로 신호를 보낼 수 있어요. 집처럼 믿을 수 있는 네트워크에서만 쓰세요.
-- 서버를 창으로 띄워 확인하고 싶으면 `uninstall_autostart.bat`으로 먼저 끈 뒤 `run_server.bat`을 실행하세요. (같은 포트를 둘이 쓸 수 없어요)
+- 서버를 창으로 띄워 확인하고 싶으면 `uninstall_autostart`로 먼저 끈 뒤 `run_server`를 실행하세요. (같은 포트를 둘이 쓸 수 없어요)
+- Mac에서 연결은 되는데 포인터가 안 움직이면 손쉬운 사용 권한을 확인하세요. 터미널로 직접 켰다면 터미널 앱에, 자동 실행이라면 `python3`에 권한이 있어야 해요.
+- Mac에서 앱이 PC를 못 찾으면 시스템 설정 > 개인정보 보호 및 보안 > 로컬 네트워크에서 `python3`가 켜져 있는지 확인하세요.
 - Windows의 "포인터 정확도 향상" 설정이 켜져 있으면 커서 속도가 조금 달라질 수 있어요.

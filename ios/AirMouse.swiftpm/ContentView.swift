@@ -62,11 +62,14 @@ struct ContentView: View {
                 Label("한 손가락으로 밀어서 포인터 이동", systemImage: "hand.point.up.left")
                 Label("탭: 좌클릭 · 1초 누르기: 우클릭", systemImage: "hand.tap")
                 Label("두 손가락으로 위아래: 스크롤", systemImage: "arrow.up.and.down")
+                Label("두 손가락 벌리기·오므리기: 확대·축소", systemImage: "arrow.up.left.and.arrow.down.right")
             }
             .font(.footnote)
             .foregroundStyle(.tertiary)
             .allowsHitTesting(false)
-            TrackpadView(tapToDrag: tapToDrag, onEvent: handle)
+            TrackpadView(tapToDrag: tapToDrag, onEvent: handle) { orientation in
+                motion.orientation = orientation
+            }
         }
     }
 
@@ -119,6 +122,9 @@ struct ContentView: View {
             if let amount = mapper.wheel(dy: dy, speed: scrollSpeed, natural: naturalScroll) {
                 link.send("S \(amount)")
             }
+        case let .zoom(steps):
+            UISelectionFeedbackGenerator().selectionChanged()
+            link.send("Z \(steps)")
         case .leftClick:
             haptic(.light)
             link.send("D L\nU L")

@@ -19,6 +19,10 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showKeyboard = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// 상단 왼쪽 이름 표시 폭 (아이패드처럼 넓은 화면에서는 넉넉하게)
+    private var labelWidth: CGFloat { sizeClass == .regular ? 320 : 140 }
 
     // 게임박스
     @State private var gameEditing = false
@@ -36,19 +40,55 @@ struct ContentView: View {
 
     enum PresetPrompt { case new, rename }
 
+    // 아이패드 가로: 왼쪽 트랙패드 | 오른쪽 게임박스
+    @AppStorage("splitRatio") private var splitRatio = 0.45   // 트랙패드가 차지하는 비율
+    @AppStorage("splitWithTrackpad") private var splitWithTrackpad = true   // 설정에서 끌 수 있음
+    @State private var dragRatio: Double?                       // 구분선을 끄는 동안의 비율
+    @State private var screenSize = CGSize.zero                 // 키보드와 상관없는 전체 크기
+
+    /// 넓은 화면(아이패드)을 가로로 들었을 때만 두 화면을 나란히 보여 준다
+    private var isSplit: Bool {
+        splitWithTrackpad && sizeClass == .regular && screenSize.width > screenSize.height
+    }
+
+    private static let handleWidth: CGFloat = 24
+
     var body: some View {
-        TabView(selection: $tab) {
-            trackpadTab
-                .tabItem { Label("트랙패드", systemImage: "hand.point.up.left") }
-                .tag(0)
-            gameBoxTab
-                .tabItem { Label("게임박스", systemImage: "gamecontroller") }
-                .tag(1)
+        Group {
+            if isSplit { splitScreen } else { tabScreen }
         }
+        .background(
+            // 키보드가 올라와도 줄어들지 않는 크기로 가로/세로를 판단한다
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { screenSize = geo.size }
+                    .onChange(of: geo.size) { size in screenSize = size }
+            }
+            .ignoresSafeArea(.keyboard)
+        )
         .sheet(isPresented: $showSettings) {
-            SettingsView(link: link, store: store, pointerOn: $pointerOn, gameTab: tab == 1)
+            SettingsView(link: link, store: store, pointerOn: $pointerOn, gameTab: isSplit || tab == 1)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editorTarget) { target in
+            ButtonEditorView(link: link, store: store, button: target.button, isNew: target.isNew)
+        }
+        .alert(presetPrompt == .rename ? "프리셋 이름 바꾸기" : "새 프리셋",
+               isPresented: Binding(get: { presetPrompt != nil }, set: { if !$0 { presetPrompt = nil } })) {
+            TextField("이름 (예: 레이싱, 회사 맥)", text: $presetName)
+            Button("취소", role: .cancel) {}
+            Button("저장") {
+                let name = presetName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                if presetPrompt == .rename { store.renameCurrent(to: name) } else { store.addPreset(named: name) }
+            }
+        }
+        .confirmationDialog("'\(store.current.name)' 프리셋을 삭제할까요?", isPresented: $confirmDeletePreset,
+                            titleVisibility: .visible) {
+            Button("삭제", role: .destructive) { store.deleteCurrent() }
+        } message: {
+            Text("이 프리셋의 버튼도 모두 지워져요.")
         }
         .onAppear(perform: setUp)
         .onChange(of: scenePhase) { phase in
@@ -60,9 +100,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: tab) { newTab in
+            guard !isSplit else { return }
             showKeyboard = false
             if newTab == 1 { pointerOn = false }   // 게임박스에서는 폰을 움직여도 포인터가 움직이지 않게
             else { gameEditing = false }
+        }
+        .onChange(of: splitWithTrackpad) { on in
+            if !on { tab = 1 }   // 트랙패드 없이 쓰기로 하면 게임박스 화면으로
         }
         .onChange(of: pointerOn) { on in on ? motion.start() : motion.stop() }
         .onChange(of: sensitivity) { value in motion.sensitivity = value }
@@ -71,89 +115,156 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 트랙패드 탭
+    // MARK: - 탭 (아이폰, 아이패드 세로)
 
-    private var trackpadTab: some View {
+    private var tabScreen: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                trackpadPane
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) { statusLabel }
+                        ToolbarItem(placement: .navigationBarTrailing) { gyroButton }
+                        ToolbarItem(placement: .navigationBarTrailing) { keyboardButton }
+                        ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
+                    }
+            }
+            .tabItem { Label("트랙패드", systemImage: "hand.point.up.left") }
+            .tag(0)
+
+            NavigationStack {
+                gameBoxPane
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) { presetMenu }
+                        ToolbarItem(placement: .navigationBarTrailing) { addButton }
+                        ToolbarItem(placement: .navigationBarTrailing) { editButton }
+                        ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
+                    }
+            }
+            .tabItem { Label("게임박스", systemImage: "gamecontroller") }
+            .tag(1)
+        }
+    }
+
+    // MARK: - 나란히 보기 (아이패드 가로)
+
+    private var splitScreen: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                trackpad
-                    .padding([.horizontal, .bottom], 12)
-                if showKeyboard {
-                    KeyboardSheet(link: link) { showKeyboard = false }
-                        .transition(.move(edge: .bottom))
+            GeometryReader { geo in
+                let available = max(geo.size.width - Self.handleWidth, 1)
+                let ratio = dragRatio ?? splitRatio
+                HStack(spacing: 0) {
+                    trackpadPane
+                        .frame(width: available * ratio)
+                    splitHandle(available: available)
+                    gameBoxPane
+                        .frame(width: available * (1 - ratio))
                 }
             }
-            .animation(.snappy(duration: 0.25), value: showKeyboard)
+            .coordinateSpace(name: "split")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { statusLabel }
-                ToolbarItem(placement: .navigationBarTrailing) { gyroButton }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showKeyboard.toggle() } label: {
-                        Image(systemName: "keyboard")
-                    }
-                    .accessibilityLabel(showKeyboard ? "키보드 닫기" : "키보드 열기")
-                }
+                ToolbarItem(placement: .navigationBarLeading) { gyroButton }
+                ToolbarItem(placement: .navigationBarLeading) { keyboardButton }
+                ToolbarItem(placement: .navigationBarTrailing) { presetMenu }
+                ToolbarItem(placement: .navigationBarTrailing) { addButton }
+                ToolbarItem(placement: .navigationBarTrailing) { editButton }
                 ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
             }
         }
     }
 
-    // MARK: - 게임박스 탭
-
-    private var gameBoxTab: some View {
-        NavigationStack {
-            GameBoxView(
-                store: store,
-                link: link,
-                editing: gameEditing,
-                showTitles: showTitles,
-                lockPaging: lockPaging,
-                page: $gamePage,
-                onEdit: { button in editorTarget = EditorTarget(button: button, isNew: false) },
-                onAdd: { page, row, col in openNewButton(page: page, row: row, col: col) }
+    /// 가운데 구분선. 점 세 개 손잡이를 누른 채 좌우로 끌면 두 화면의 비율이 바뀐다
+    private func splitHandle(available: CGFloat) -> some View {
+        let dragging = dragRatio != nil
+        return ZStack {
+            Rectangle()
+                .fill(Color.secondary.opacity(0.25))
+                .frame(width: 1)
+                .padding(.vertical, 12)
+            VStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Circle().frame(width: 5, height: 5)
+                }
+            }
+            .foregroundStyle(dragging ? Color.accentColor : Color.secondary)
+            .frame(width: Self.handleWidth, height: 64)
+            .background(Capsule().fill(Color(.tertiarySystemFill)))
+            .scaleEffect(dragging ? 1.15 : 1)
+            .animation(.easeOut(duration: 0.15), value: dragging)
+            .frame(width: Self.handleWidth, height: 140)   // 손가락으로 잡기 쉽게 위아래로 넉넉한 영역
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("split"))
+                    .onChanged { value in
+                        if dragRatio == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                        let x = value.location.x - Self.handleWidth / 2
+                        dragRatio = min(max(Double(x / available), 0.2), 0.8)
+                    }
+                    .onEnded { _ in
+                        if let ratio = dragRatio { splitRatio = ratio }
+                        dragRatio = nil
+                    }
             )
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { presetMenu }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        let slot = store.current.firstFreeSlot(from: gamePage)
-                        openNewButton(page: slot.page, row: slot.row, col: slot.col)
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("버튼 추가")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { gameEditing.toggle() } label: {
-                        Image(systemName: gameEditing ? "checkmark" : "square.and.pencil")
-                            .fontWeight(gameEditing ? .bold : .regular)
-                    }
-                    .accessibilityLabel(gameEditing ? "편집 끝내기" : "버튼 배치 편집")
-                }
-                ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
-            }
-            .sheet(item: $editorTarget) { target in
-                ButtonEditorView(link: link, store: store, button: target.button, isNew: target.isNew)
-            }
-            .alert(presetPrompt == .rename ? "프리셋 이름 바꾸기" : "새 프리셋",
-                   isPresented: Binding(get: { presetPrompt != nil }, set: { if !$0 { presetPrompt = nil } })) {
-                TextField("이름 (예: 레이싱, 회사 맥)", text: $presetName)
-                Button("취소", role: .cancel) {}
-                Button("저장") {
-                    let name = presetName.trimmingCharacters(in: .whitespaces)
-                    guard !name.isEmpty else { return }
-                    if presetPrompt == .rename { store.renameCurrent(to: name) } else { store.addPreset(named: name) }
-                }
-            }
-            .confirmationDialog("'\(store.current.name)' 프리셋을 삭제할까요?", isPresented: $confirmDeletePreset,
-                                titleVisibility: .visible) {
-                Button("삭제", role: .destructive) { store.deleteCurrent() }
-            } message: {
-                Text("이 프리셋의 버튼도 모두 지워져요.")
+            .accessibilityLabel("트랙패드와 게임박스 크기 조절")
+        }
+        .frame(width: Self.handleWidth)
+    }
+
+    // MARK: - 각 화면
+
+    private var trackpadPane: some View {
+        VStack(spacing: 0) {
+            trackpad
+                .padding([.horizontal, .bottom], 12)
+            if showKeyboard {
+                KeyboardSheet(link: link) { showKeyboard = false }
+                    .transition(.move(edge: .bottom))
             }
         }
+        .animation(.snappy(duration: 0.25), value: showKeyboard)
+    }
+
+    private var gameBoxPane: some View {
+        GameBoxView(
+            store: store,
+            link: link,
+            editing: gameEditing,
+            showTitles: showTitles,
+            lockPaging: lockPaging,
+            page: $gamePage,
+            onEdit: { button in editorTarget = EditorTarget(button: button, isNew: false) },
+            onAdd: { page, row, col in openNewButton(page: page, row: row, col: col) }
+        )
+    }
+
+    // MARK: - 상단 버튼
+
+    private var keyboardButton: some View {
+        Button { showKeyboard.toggle() } label: {
+            Image(systemName: "keyboard")
+        }
+        .accessibilityLabel(showKeyboard ? "키보드 닫기" : "키보드 열기")
+    }
+
+    private var addButton: some View {
+        Button {
+            let slot = store.current.firstFreeSlot(from: gamePage)
+            openNewButton(page: slot.page, row: slot.row, col: slot.col)
+        } label: {
+            Image(systemName: "plus")
+        }
+        .accessibilityLabel("버튼 추가")
+    }
+
+    private var editButton: some View {
+        Button { gameEditing.toggle() } label: {
+            Image(systemName: gameEditing ? "checkmark" : "square.and.pencil")
+                .fontWeight(gameEditing ? .bold : .regular)
+        }
+        .accessibilityLabel(gameEditing ? "편집 끝내기" : "버튼 배치 편집")
     }
 
     /// 좌상단: 연결 상태 점 + 현재 프리셋 이름. 누르면 프리셋 전환·관리
@@ -196,7 +307,7 @@ struct ContentView: View {
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.primary)
-            .frame(maxWidth: 160, alignment: .leading)
+            .frame(maxWidth: labelWidth + 20, alignment: .leading)
         }
     }
 
@@ -247,7 +358,7 @@ struct ContentView: View {
             .foregroundStyle(link.isConnected ? .primary : .secondary)
             .lineLimit(1)
             .truncationMode(.middle)
-            .frame(maxWidth: 140, alignment: .leading)
+            .frame(maxWidth: labelWidth, alignment: .leading)
         }
     }
 

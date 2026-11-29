@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 우상단 설정 버튼으로 여는 바텀시트
 struct SettingsView: View {
@@ -10,6 +11,7 @@ struct SettingsView: View {
 
     @AppStorage("showTitles") private var showTitles = true
     @AppStorage("lockPaging") private var lockPaging = false
+    @AppStorage("splitWithTrackpad") private var splitWithTrackpad = true
 
     @AppStorage("sensitivity") private var sensitivity = 900.0
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 2.0
@@ -63,16 +65,22 @@ struct SettingsView: View {
 
     private var gameBoxSection: some View {
         Section {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Toggle("가로 화면에서 트랙패드 함께 쓰기", isOn: $splitWithTrackpad)
+            }
             Toggle("타이틀 표시", isOn: $showTitles)
             Toggle("페이지 넘김 잠금", isOn: $lockPaging)
-            Stepper("행 \(store.current.rows)개", value: layoutBinding(\.rows), in: 1...8)
-            Stepper("열 \(store.current.columns)개", value: layoutBinding(\.columns), in: 1...8)
+            // 아이패드처럼 큰 화면에서도 쓰도록 상한은 두지 않는다 (최소 1개)
+            Stepper("행 \(store.current.rows)개", value: layoutBinding(\.rows), in: 1...Int.max)
+            Stepper("열 \(store.current.columns)개", value: layoutBinding(\.columns), in: 1...Int.max)
             SliderRow(title: "간격", value: layoutBinding(\.spacing), range: 0...30, step: 1)
             SliderRow(title: "아이콘 크기", value: layoutBinding(\.iconSize), range: 14...60, step: 1)
         } header: {
             Text("게임박스 · \(store.current.name)")
         } footer: {
-            Text("행·열·간격·아이콘 크기는 프리셋마다 따로 저장돼요. 페이지 넘김을 잠그면 버튼을 누른 채 손가락이 밀려도 페이지가 넘어가지 않아요.")
+            Text(UIDevice.current.userInterfaceIdiom == .pad
+                 ? "가로 화면에서 트랙패드를 끄면 게임박스만 크게 보여요. 행·열·간격·아이콘 크기는 프리셋마다 따로 저장돼요. 페이지 넘김을 잠그면 버튼을 누른 채 손가락이 밀려도 페이지가 넘어가지 않아요."
+                 : "행·열·간격·아이콘 크기는 프리셋마다 따로 저장돼요. 페이지 넘김을 잠그면 버튼을 누른 채 손가락이 밀려도 페이지가 넘어가지 않아요.")
         }
     }
 

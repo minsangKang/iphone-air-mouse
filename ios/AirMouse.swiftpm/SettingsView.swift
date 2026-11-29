@@ -8,7 +8,7 @@ struct SettingsView: View {
     /// 게임박스 탭에서 열었으면 게임박스 설정을 맨 위에 보여 준다
     var gameTab = false
 
-    @AppStorage("showHints") private var showHints = false
+    @AppStorage("showTitles") private var showTitles = true
     @AppStorage("lockPaging") private var lockPaging = false
 
     @AppStorage("sensitivity") private var sensitivity = 900.0
@@ -63,7 +63,7 @@ struct SettingsView: View {
 
     private var gameBoxSection: some View {
         Section {
-            Toggle("힌트 보기", isOn: $showHints)
+            Toggle("타이틀 표시", isOn: $showTitles)
             Toggle("페이지 넘김 잠금", isOn: $lockPaging)
             Stepper("행 \(store.current.rows)개", value: layoutBinding(\.rows), in: 1...8)
             Stepper("열 \(store.current.columns)개", value: layoutBinding(\.columns), in: 1...8)

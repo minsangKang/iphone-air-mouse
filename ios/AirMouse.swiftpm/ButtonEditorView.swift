@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 게임박스 버튼 추가·편집 화면
-/// 새 버튼이면 열리자마자 PC 키보드 감지를 시작한다. 감지 후 아이콘·색상·힌트를 고르고 저장.
+/// 새 버튼이면 열리자마자 PC 키보드 감지를 시작한다. 감지 후 아이콘·색상·타이틀을 정하고 저장.
 struct ButtonEditorView: View {
     @ObservedObject var link: MouseLink
     @ObservedObject var store: GameBoxStore
@@ -17,7 +17,7 @@ struct ButtonEditorView: View {
                 Section {
                     HStack {
                         Spacer()
-                        GameButtonView(button: button, iconSize: 30)
+                        GameButtonView(button: button, iconSize: 30, showTitle: true)
                             .frame(width: 120, height: 90)
                         Spacer()
                     }
@@ -29,12 +29,12 @@ struct ButtonEditorView: View {
                 colorSection
 
                 Section {
-                    TextField("이 버튼이 하는 일 (예: 피트 리미터)", text: $button.hint, axis: .vertical)
-                        .lineLimit(1...4)
+                    TextField("버튼 이름 (예: 피트 리미터)", text: $button.title, axis: .vertical)
+                        .lineLimit(1...3)
                 } header: {
-                    Text("힌트")
+                    Text("타이틀")
                 } footer: {
-                    Text("설정에서 '힌트 보기'를 켜면 모든 버튼에 힌트가 보여요.")
+                    Text("동작을 지정하면 그 이름으로 채워져요. 설정에서 '타이틀 표시'를 끄면 아이콘만 보여요.")
                 }
 
                 if !isNew {
@@ -69,7 +69,7 @@ struct ButtonEditorView: View {
             .onDisappear { link.stopCapture() }
             .onChange(of: link.capture) { state in
                 if case .captured(let action) = state {
-                    button.action = action
+                    setAction(action)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
             }
@@ -77,6 +77,14 @@ struct ButtonEditorView: View {
     }
 
     // MARK: - 동작
+
+    /// 타이틀이 비어 있거나 이전 동작 이름 그대로면 새 동작 이름으로 바꾼다 (직접 고친 타이틀은 유지)
+    private func setAction(_ action: GameAction) {
+        if button.title.isEmpty || button.title == button.action.name {
+            button.title = action.name
+        }
+        button.action = action
+    }
 
     private var actionSection: some View {
         Section {
@@ -116,7 +124,7 @@ struct ButtonEditorView: View {
             NavigationLink {
                 KeyPickerView { action, icon in
                     link.stopCapture()
-                    button.action = action
+                    setAction(action)
                     if isNew, let icon { button.icon = icon }
                 }
             } label: {

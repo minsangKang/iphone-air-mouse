@@ -8,7 +8,7 @@ struct ContentView: View {
     @AppStorage("naturalScroll") private var naturalScroll = true
     @AppStorage("tapToDrag") private var tapToDrag = true
     @AppStorage("tab") private var tab = 0
-    @AppStorage("showHints") private var showHints = false
+    @AppStorage("showTitles") private var showTitles = true
     @AppStorage("lockPaging") private var lockPaging = false
 
     @StateObject private var link = MouseLink()
@@ -107,7 +107,7 @@ struct ContentView: View {
                 store: store,
                 link: link,
                 editing: gameEditing,
-                showHints: showHints,
+                showTitles: showTitles,
                 lockPaging: lockPaging,
                 page: $gamePage,
                 onEdit: { button in editorTarget = EditorTarget(button: button, isNew: false) },

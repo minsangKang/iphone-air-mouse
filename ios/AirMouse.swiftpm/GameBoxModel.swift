@@ -37,10 +37,51 @@ struct GameButton: Codable, Identifiable, Hashable {
     var action = GameAction()
     var icon = "gamecontroller.fill"
     var color = "blue"
-    var hint = ""
+    /// 버튼 이름. 동작을 지정하면 그 이름으로 채워지고, 자유롭게 고칠 수 있다
+    var title = ""
     var page = 0
     var row = 0
     var col = 0
+
+    init(page: Int = 0, row: Int = 0, col: Int = 0) {
+        self.page = page
+        self.row = row
+        self.col = col
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, action, icon, color, title, hint, page, row, col
+    }
+
+    /// 예전 버전에서 저장한 버튼은 "hint"를 타이틀로, 힌트가 없으면 동작 이름을 타이틀로 쓴다
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        action = try c.decodeIfPresent(GameAction.self, forKey: .action) ?? GameAction()
+        icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? "gamecontroller.fill"
+        color = try c.decodeIfPresent(String.self, forKey: .color) ?? "blue"
+        page = try c.decodeIfPresent(Int.self, forKey: .page) ?? 0
+        row = try c.decodeIfPresent(Int.self, forKey: .row) ?? 0
+        col = try c.decodeIfPresent(Int.self, forKey: .col) ?? 0
+        if let saved = try c.decodeIfPresent(String.self, forKey: .title) {
+            title = saved
+        } else {
+            let hint = try c.decodeIfPresent(String.self, forKey: .hint) ?? ""
+            title = hint.isEmpty ? action.name : hint
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(action, forKey: .action)
+        try c.encode(icon, forKey: .icon)
+        try c.encode(color, forKey: .color)
+        try c.encode(title, forKey: .title)
+        try c.encode(page, forKey: .page)
+        try c.encode(row, forKey: .row)
+        try c.encode(col, forKey: .col)
+    }
 }
 
 /// 용도별 버튼 묶음 (예: 레이싱, 회사 맥). 배치와 격자 설정도 프리셋마다 따로 가진다.

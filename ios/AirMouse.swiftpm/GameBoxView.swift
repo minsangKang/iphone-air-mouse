@@ -43,7 +43,7 @@ struct GameBoxView: View {
     @ObservedObject var store: GameBoxStore
     let link: MouseLink
     let editing: Bool
-    let showHints: Bool
+    let showTitles: Bool
     let lockPaging: Bool
     @Binding var page: Int
     var onEdit: (GameButton) -> Void
@@ -79,7 +79,7 @@ struct GameBoxView: View {
                 }
 
                 if let id = dragID, let button = preset.buttons.first(where: { $0.id == id }) {
-                    GameButtonView(button: button, iconSize: preset.iconSize, showHint: showHints)
+                    GameButtonView(button: button, iconSize: preset.iconSize, showTitle: showTitles)
                         .frame(width: layout.cellSize.width, height: layout.cellSize.height)
                         .scaleEffect(1.12)
                         .shadow(radius: 12)
@@ -143,7 +143,7 @@ struct GameBoxView: View {
             ForEach(preset.buttons.filter { $0.page == p && $0.row < preset.rows && $0.col < preset.columns }) { button in
                 let frame = layout.frame(row: button.row, col: button.col)
                 GameButtonView(button: button, pressed: pressed.contains(button.id),
-                               iconSize: preset.iconSize, showHint: showHints, editing: editing)
+                               iconSize: preset.iconSize, showTitle: showTitles, editing: editing)
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
                     .opacity(dragID == button.id ? 0.25 : 1)
@@ -206,7 +206,7 @@ struct GameButtonView: View {
     let button: GameButton
     var pressed = false
     var iconSize: Double = 28
-    var showHint = false
+    var showTitle = true
     var editing = false
 
     var body: some View {
@@ -220,19 +220,13 @@ struct GameButtonView: View {
             }
             VStack(spacing: 4) {
                 Image(systemName: button.icon)
-                    .font(.system(size: showHint && !button.hint.isEmpty ? iconSize * 0.6 : iconSize, weight: .semibold))
-                if showHint && !button.hint.isEmpty {
-                    Text(button.hint)
+                    .font(.system(size: iconSize, weight: .semibold))
+                if showTitle && !button.title.isEmpty {
+                    Text(button.title)
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
-                        .lineLimit(4)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.5)
-                } else if !button.action.name.isEmpty {
-                    Text(button.action.name)
-                        .font(.system(size: 10, weight: .medium))
-                        .opacity(0.75)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
                 }
             }
             .foregroundStyle(foreground)

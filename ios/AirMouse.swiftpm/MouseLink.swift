@@ -39,6 +39,7 @@ final class MouseLink: ObservableObject {
     private var timer: Timer?
     private var lastPong = Date.distantPast
     private var lastSweep = Date.distantPast
+    private var lastSeen: [String: Date] = [:]   // PC별로 마지막으로 응답한 시각
 
     init() {
         let saved = defaults.integer(forKey: "port")
@@ -159,10 +160,16 @@ final class MouseLink: ObservableObject {
         if current != nil {
             send("P")
         }
-        // 연결이 안 돼 있으면 3초마다 다시 찾는다
-        if !isConnected, Date().timeIntervalSince(lastSweep) >= 3 {
+        // 연결 전에는 3초마다, 연결된 뒤에도 10초마다 다시 찾아서 새로 켜진 PC가 목록에 나타나게 한다
+        if Date().timeIntervalSince(lastSweep) >= (isConnected ? 10 : 3) {
             sweep()
         }
+        // 30초 넘게 응답이 없는 PC는 목록에서 뺀다 (연결 중인 PC는 유지)
+        let now = Date()
+        let stale = servers.filter {
+            $0.host != current?.host && now.timeIntervalSince(lastSeen[$0.host] ?? .distantPast) > 30
+        }
+        if !stale.isEmpty { servers.removeAll { server in stale.contains(server) } }
     }
 
     /// 내 Wi-Fi 대역의 모든 주소에 "HELLO"를 보낸다.
@@ -254,6 +261,7 @@ final class MouseLink: ObservableObject {
         let name = text.dropFirst("AIRMOUSE".count).trimmingCharacters(in: .whitespaces)
             .split(separator: ".").first.map(String.init) ?? ""
         let server = Server(host: host, name: name.isEmpty ? host : name)
+        lastSeen[host] = Date()
         if let index = servers.firstIndex(where: { $0.host == host }) {
             servers[index] = server
         } else {

@@ -113,9 +113,11 @@ struct GameBoxView: View {
             }
             .clipped()
         }
+        .onAppear(perform: prepareVolume)
         .onChange(of: store.currentID) { _ in
             releaseAll()
             page = 0
+            prepareVolume()
         }
         .onChange(of: editing) { _ in
             if page >= store.current.pageCount { page = max(0, store.current.pageCount - 1) }
@@ -159,6 +161,7 @@ struct GameBoxView: View {
                 if down {
                     pressed.insert(button.id)
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if let control = button.action.phoneControl { PhoneMedia.shared.perform(control) }
                     if let command = button.action.command(down: true) { link.send(command) }
                 } else {
                     pressed.remove(button.id)
@@ -188,6 +191,13 @@ struct GameBoxView: View {
                 }
             }
         )
+    }
+
+    /// 아이폰 볼륨 버튼이 있는 프리셋이면 첫 누름부터 지금 볼륨을 알 수 있게 미리 준비한다
+    private func prepareVolume() {
+        if store.current.buttons.contains(where: { $0.action.phoneControl?.isVolume == true }) {
+            PhoneMedia.shared.prepareVolume()
+        }
     }
 
     private func releaseAll() {

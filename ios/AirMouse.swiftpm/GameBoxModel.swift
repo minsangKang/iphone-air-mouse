@@ -5,6 +5,7 @@ struct GameAction: Codable, Hashable {
     enum Kind: String, Codable {
         case key          // 키(조합) 누르기. 버튼을 누르는 동안 키도 눌려 있다
         case brightness   // 화면 밝기 조절 (amount %)
+        case phone        // PC가 아니라 아이폰에서 실행 (음악 제어·볼륨)
     }
 
     var kind: Kind = .key
@@ -14,6 +15,10 @@ struct GameAction: Codable, Hashable {
     var mods = 0        // 1 Ctrl, 2 Shift, 4 Alt, 8 Win/Cmd
     var amount = 0
     var name = ""       // 화면에 보여 줄 이름. 예: "Ctrl + F5"
+    var phone: PhoneControl? = nil   // kind가 .phone일 때 할 일
+
+    /// PC로 보내지 않고 아이폰에서 바로 실행하는 동작
+    var phoneControl: PhoneControl? { kind == .phone ? phone : nil }
 
     var isEmpty: Bool { name.isEmpty }
 
@@ -24,7 +29,13 @@ struct GameAction: Codable, Hashable {
             return "G \(down ? "D" : "U") \(vk) \(scan) \(ext ? 1 : 0) \(mods)"
         case .brightness:
             return down ? "A brightness \(amount)" : nil
+        case .phone:
+            return nil
         }
+    }
+
+    static func phone(_ control: PhoneControl) -> GameAction {
+        GameAction(kind: .phone, name: control.name, phone: control)
     }
 
     static func key(_ vk: Int, mods: Int = 0, name: String) -> GameAction {
@@ -257,6 +268,7 @@ enum GameStyle {
         "keyboard", "command", "option", "escape", "return", "delete.left",
         "doc.on.doc.fill", "scissors", "magnifyingglass", "square.and.arrow.down.fill", "folder.fill", "terminal.fill",
         "1.circle.fill", "2.circle.fill", "3.circle.fill", "4.circle.fill", "star.fill", "heart.fill",
+        "playpause.fill", "music.note", "music.note.list", "iphone", "speaker.fill", "speaker.wave.2.fill",
     ]
 }
 
@@ -299,4 +311,7 @@ enum KeyCatalog {
         (GameAction(kind: .key, vk: 0xB0, name: "다음 곡"), "forward.fill"),
         (GameAction(kind: .key, vk: 0xB1, name: "이전 곡"), "backward.fill"),
     ]
+
+    /// 아이폰에서 실행하는 동작
+    static let phone: [(GameAction, String)] = PhoneControl.allCases.map { (GameAction.phone($0), $0.icon) }
 }

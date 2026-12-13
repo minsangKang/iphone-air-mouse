@@ -200,6 +200,21 @@ struct KeyPickerView: View {
             }
 
             Section {
+                ForEach(KeyCatalog.phone, id: \.0.name) { action, icon in
+                    Button {
+                        onPick(action, icon)
+                        dismiss()
+                    } label: {
+                        Label(action.name, systemImage: icon)
+                    }
+                }
+            } header: {
+                Text("아이폰")
+            } footer: {
+                Text("PC가 아니라 이 아이폰에서 실행돼요. 곡 제어는 Apple Music(음악 앱)만 되고, 볼륨은 아이폰 전체 볼륨이에요.")
+            }
+
+            Section {
                 HStack {
                     ForEach(KeyCatalog.modifierNames, id: \.0) { bit, name in
                         let on = mods & bit != 0

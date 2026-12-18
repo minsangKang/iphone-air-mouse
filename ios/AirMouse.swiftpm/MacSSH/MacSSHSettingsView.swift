@@ -62,6 +62,7 @@ struct MacSSHSettingsView: View {
                 Text("3. (선택) DDC가 안 되는 모니터: BetterDisplay 실행 + brew install waydabber/betterdisplay/betterdisplaycli")
                 Text("4. (선택) 영상 제어·모니터 이동: Chrome → 보기 → 개발자 → Apple 이벤트의 JavaScript 허용")
                 Text("5. (선택) 전체화면: 개인정보 보호 및 보안 → 손쉬운 사용에 /usr/libexec/sshd-keygen-wrapper 추가")
+                Text("6. (선택) 전원 버튼으로 깨우기: 시스템 설정 → 에너지 → 네트워크 접근 시 깨우기 켜기 (유선 연결이 가장 확실해요)")
             }
             .font(.footnote)
             .foregroundStyle(.secondary)

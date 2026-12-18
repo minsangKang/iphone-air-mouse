@@ -38,4 +38,14 @@ enum MacSSHStore {
     static func setTrustedHostKey(_ key: String?, for host: String) {
         defaults.set(key, forKey: "ssh.hostKey.\(host)")
     }
+
+    /// 마지막으로 읽은 맥의 MAC·IP 주소 (잠든 맥 깨우기용)
+    static func wakeInfo(for host: String) -> MacWakeInfo? {
+        defaults.data(forKey: "ssh.wake.\(host)").flatMap { try? JSONDecoder().decode(MacWakeInfo.self, from: $0) }
+    }
+
+    static func setWakeInfo(_ info: MacWakeInfo, for host: String) {
+        guard wakeInfo(for: host) != info, let data = try? JSONEncoder().encode(info) else { return }
+        defaults.set(data, forKey: "ssh.wake.\(host)")
+    }
 }

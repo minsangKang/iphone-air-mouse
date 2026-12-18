@@ -10,7 +10,6 @@ struct MacControlView: View {
                 displaySection(state)
                 volumeSection(state)
                 mediaSection
-                SleepSection(scheduled: state.scheduledSleep) { session.send($0) }
             }
         }
         .refreshable { session.refresh() }
@@ -21,35 +20,32 @@ struct MacControlView: View {
     private var statusSection: some View {
         Section {
             HStack(spacing: 10) {
-                Circle().fill(statusColor).frame(width: 10, height: 10)
+                Circle().fill(session.status.color).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(statusTitle).font(.subheadline.weight(.medium))
-                    if case let .failed(message) = session.status {
+                    Text(session.isWaking ? "맥을 깨우는 중…" : session.status.title).font(.subheadline.weight(.medium))
+                    if case let .failed(message) = session.status, !session.isWaking {
                         Text(message).font(.caption).foregroundStyle(.secondary)
+                        Text("잠들어 있다면 상단의 전원 버튼을 누르면 깨워요.").font(.caption).foregroundStyle(.secondary)
+                    } else if session.status == .asleep {
+                        Text("상단의 전원 버튼을 누르면 깨워요.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                Spacer()
+                if session.isWaking { ProgressView() }
             }
-            if case .failed = session.status {
+            if isFailed, !session.isWaking {
                 Button("다시 연결") { session.reload() }
             }
+        } footer: {
+            if session.state?.wakeOnNetwork == false {
+                Text("맥의 시스템 설정 → 에너지에서 '네트워크 접근 시 깨우기'를 켜야 잠든 맥을 깨울 수 있어요.")
+            }
         }
     }
 
-    private var statusTitle: String {
-        switch session.status {
-        case .notConfigured: return "설정 필요"
-        case .connecting: return "연결 중…"
-        case .connected: return "연결됨"
-        case .failed: return "연결 안 됨"
-        }
-    }
-
-    private var statusColor: Color {
-        switch session.status {
-        case .connected: return .green
-        case .connecting: return .yellow
-        case .failed, .notConfigured: return .red
-        }
+    private var isFailed: Bool {
+        if case .failed = session.status { return true }
+        return false
     }
 
     // MARK: - 디스플레이
@@ -200,60 +196,6 @@ struct SyncedSlider: View {
     }
 }
 
-struct SleepSection: View {
-    let scheduled: Date?
-    let send: (RemoteCommand) -> Void
-
-    @State private var pickedTime = Calendar.current.date(byAdding: .hour, value: 1, to: Date()) ?? Date()
-    @State private var confirmSleepNow = false
-
-    var body: some View {
-        Section("잠자기") {
-            if let scheduled {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(scheduled.formatted(date: .omitted, time: .shortened))에 잠자기 예약됨")
-                        Text(scheduled, style: .relative).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("취소", role: .destructive) { send(.cancelSleep) }
-                        .buttonStyle(.borderless)
-                }
-            }
-
-            HStack {
-                ForEach([15, 30, 60], id: \.self) { minutes in
-                    Button("\(minutes)분 뒤") {
-                        send(.scheduleSleep(at: Date().addingTimeInterval(Double(minutes) * 60)))
-                    }
-                    .buttonStyle(.bordered)
-                    .frame(maxWidth: .infinity)
-                }
-            }
-
-            HStack {
-                DatePicker("시각 지정", selection: $pickedTime, displayedComponents: .hourAndMinute)
-                Button("예약") { send(.scheduleSleep(at: nextOccurrence(of: pickedTime))) }
-                    .buttonStyle(.borderless)
-            }
-
-            Button("지금 잠자기", role: .destructive) { confirmSleepNow = true }
-                .confirmationDialog("맥을 지금 잠자기 상태로 바꿀까요?", isPresented: $confirmSleepNow, titleVisibility: .visible) {
-                    Button("잠자기", role: .destructive) { send(.sleepNow) }
-                } message: {
-                    Text("잠든 맥은 아이폰에서 깨울 수 없어요.")
-                }
-        }
-    }
-
-    /// 고른 시각이 이미 지났으면 다음 날 같은 시각으로 예약한다.
-    private func nextOccurrence(of time: Date) -> Date {
-        let calendar = Calendar.current
-        let parts = calendar.dateComponents([.hour, .minute], from: time)
-        return calendar.nextDate(after: Date(), matching: parts, matchingPolicy: .nextTime) ?? time
-    }
-}
-
 /// 맥 탭 내용: 접속 정보가 없으면 안내, 있으면 제어 화면
 struct MacTabView: View {
     @EnvironmentObject private var session: RemoteSession
@@ -289,27 +231,166 @@ struct MacStatusLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(session.state?.macName ?? title)
+            Circle().fill(session.status.color).frame(width: 8, height: 8)
+            Text(session.state?.macName ?? (session.isWaking ? "깨우는 중…" : session.status.title))
         }
         .font(.subheadline)
         .lineLimit(1)
     }
 
-    private var title: String {
-        switch session.status {
+}
+
+extension ConnectionStatus {
+    var title: String {
+        switch self {
         case .notConfigured: return "설정 필요"
         case .connecting: return "연결 중…"
-        case .connected: return "맥"
+        case .connected: return "연결됨"
         case .failed: return "연결 안 됨"
+        case .asleep: return "잠자기 중"
         }
     }
 
-    private var color: Color {
-        switch session.status {
+    var color: Color {
+        switch self {
         case .connected: return .green
         case .connecting: return .yellow
+        case .asleep: return .indigo
         case .failed, .notConfigured: return .red
         }
+    }
+}
+
+/// 상단 전원 버튼
+/// - 맥이 잠들어 있거나 연결이 안 될 때: 누르면 깨우고 화면까지 켠다
+/// - 맥이 깨어 있을 때: 화면 켜기(모니터만 꺼진 경우), 잠자기 예약, 잠자기를 고른다
+struct MacPowerButton: View {
+    @EnvironmentObject private var session: RemoteSession
+    @State private var showSchedule = false
+
+    var body: some View {
+        if session.status.isConnected {
+            Menu {
+                Button {
+                    session.send(.wakeDisplay)
+                } label: {
+                    Label("화면 켜기", systemImage: "display")
+                }
+                Button {
+                    showSchedule = true
+                } label: {
+                    if let scheduled = session.state?.scheduledSleep {
+                        Label("잠자기 예약 · \(scheduled.formatted(date: .omitted, time: .shortened))", systemImage: "timer")
+                    } else {
+                        Label("잠자기 예약", systemImage: "timer")
+                    }
+                }
+                Button(role: .destructive) {
+                    session.send(.sleepNow)
+                } label: {
+                    Label("잠자기", systemImage: "moon.zzz")
+                }
+            } label: {
+                icon.foregroundStyle(Color.green)
+            }
+            .accessibilityLabel("맥 전원 메뉴")
+            .sheet(isPresented: $showSchedule) {
+                SleepScheduleSheet()
+                    .environmentObject(session)
+            }
+        } else {
+            Button {
+                session.wake()
+            } label: {
+                if session.isWaking { ProgressView() } else { icon.foregroundStyle(Color.secondary) }
+            }
+            .disabled(!session.isConfigured || session.isWaking)
+            .accessibilityLabel("맥 깨우기")
+        }
+    }
+
+    private var icon: some View {
+        Image(systemName: "power").fontWeight(.bold)
+    }
+}
+
+/// 잠자기 예약 팝업: 휠을 돌려 시각을 고르거나 빠른 버튼으로 맞춘 뒤 예약한다
+struct SleepScheduleSheet: View {
+    @EnvironmentObject private var session: RemoteSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var pickedTime = Date().addingTimeInterval(3600)
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                if let scheduled = session.state?.scheduledSleep {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(scheduled.formatted(date: .omitted, time: .shortened))에 잠자기 예약됨")
+                                .font(.subheadline.weight(.medium))
+                            Text(scheduled, style: .relative).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("예약 취소", role: .destructive) { session.send(.cancelSleep) }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground)))
+                }
+
+                DatePicker("잠잘 시각", selection: $pickedTime, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+
+                Text(remainingText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+
+                HStack(spacing: 8) {
+                    ForEach([15, 30, 60, 120], id: \.self) { minutes in
+                        Button(minutes < 60 ? "\(minutes)분 뒤" : "\(minutes / 60)시간 뒤") {
+                            pickedTime = Date().addingTimeInterval(Double(minutes) * 60 + 30)
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .navigationTitle("잠자기 예약")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("예약") {
+                        session.send(.scheduleSleep(at: target))
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                if let scheduled = session.state?.scheduledSleep { pickedTime = scheduled }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// 고른 시각이 이미 지났으면 다음 날 같은 시각
+    private var target: Date {
+        let calendar = Calendar.current
+        let parts = calendar.dateComponents([.hour, .minute], from: pickedTime)
+        return calendar.nextDate(after: Date(), matching: parts, matchingPolicy: .nextTime) ?? pickedTime
+    }
+
+    private var remainingText: String {
+        let minutes = max(1, Int(target.timeIntervalSinceNow / 60))
+        let hours = minutes / 60, rest = minutes % 60
+        let time = hours > 0 ? (rest > 0 ? "\(hours)시간 \(rest)분" : "\(hours)시간") : "\(rest)분"
+        return "\(time) 뒤에 잠들어요"
     }
 }

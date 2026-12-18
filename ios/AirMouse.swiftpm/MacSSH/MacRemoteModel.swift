@@ -27,6 +27,10 @@ struct RemoteState: Equatable {
     var muted: Bool?
     var outputDeviceName: String?
     var scheduledSleep: Date?
+    /// 잠든 맥을 깨우는 데 필요한 MAC·IP 주소 (깨어 있을 때 읽어 저장해 둔다)
+    var wakeInfo: MacWakeInfo?
+    /// 맥의 '네트워크 접근 시 깨우기'(pmset womp) 설정
+    var wakeOnNetwork: Bool?
 }
 
 /// Chrome 영상 제어
@@ -43,6 +47,8 @@ enum RemoteCommand {
     case setVolume(Double)
     case setMute(Bool)
     case sleepNow
+    /// 화면을 켠다. 네트워크로 깨우면 맥이 화면을 끈 채(다크 웨이크) 깨어나서 필요하다
+    case wakeDisplay
     case scheduleSleep(at: Date)
     case cancelSleep
     case media(MediaCommand)

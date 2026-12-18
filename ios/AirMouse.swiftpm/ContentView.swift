@@ -90,6 +90,7 @@ struct ContentView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) { MacStatusLabel() }
+                        ToolbarItem(placement: .navigationBarTrailing) { MacPowerButton() }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("닫기") { showMacSheet = false }
                         }
@@ -204,6 +205,7 @@ struct ContentView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) { MacStatusLabel() }
+                        ToolbarItem(placement: .navigationBarTrailing) { MacPowerButton() }
                         ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
                     }
             }

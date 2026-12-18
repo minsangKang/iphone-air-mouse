@@ -156,7 +156,8 @@ private actor Worker {
             port: settings.port,
             authenticationMethod: .passwordBased(username: settings.username, password: settings.password),
             hostKeyValidator: .custom(TrustOnFirstUseValidator(host: settings.host)),
-            reconnect: .never
+            reconnect: .never,
+            connectTimeout: .seconds(8)   // 잠든 맥에 오래 매달리지 않게
         )
         self.client = client
         return client
@@ -181,6 +182,8 @@ private actor Worker {
             return ("mute", SSHScripts.setMute(value))
         case .sleepNow:
             return ("sleepNow", SSHScripts.sleepNow)
+        case .wakeDisplay:
+            return ("wakeDisplay", SSHScripts.wakeDisplay)
         case let .scheduleSleep(date):
             return ("schedule", SSHScripts.scheduleSleep(at: date))
         case .cancelSleep:

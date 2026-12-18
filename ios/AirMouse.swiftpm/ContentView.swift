@@ -13,6 +13,8 @@ struct ContentView: View {
 
     @StateObject private var link = MouseLink()
     @StateObject private var store = GameBoxStore()
+    @StateObject private var macSession = RemoteSession()   // 맥 탭 (SSH 제어)
+    @State private var showMacSheet = false                 // 아이패드 나란히 보기에서 맥 제어 열기
     @State private var motion = MotionPointer()
     @State private var mapper = TrackpadMapper()
     @State private var pointerOn = false
@@ -57,6 +59,11 @@ struct ContentView: View {
 
     private static let handleWidth: CGFloat = 24
 
+    /// 맥 제어 화면이 보이고 있는지. 보일 때만 SSH로 연결해 상태를 읽는다.
+    private var macVisible: Bool {
+        scenePhase == .active && (isSplit ? showMacSheet : tab == 2)
+    }
+
     var body: some View {
         Group {
             if isSplit { splitScreen } else { tabScreen }
@@ -71,9 +78,24 @@ struct ContentView: View {
             .ignoresSafeArea(.keyboard)
         )
         .sheet(isPresented: $showSettings) {
-            SettingsView(link: link, store: store, pointerOn: $pointerOn, gameTab: isSplit || tab == 1, inSplit: isSplit)
+            SettingsView(link: link, store: store, pointerOn: $pointerOn, gameTab: isSplit || tab == 1, inSplit: isSplit,
+                         macTab: !isSplit && tab == 2)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+                .environmentObject(macSession)
+        }
+        .sheet(isPresented: $showMacSheet) {
+            NavigationStack {
+                MacTabView()
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) { MacStatusLabel() }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("닫기") { showMacSheet = false }
+                        }
+                    }
+            }
+            .environmentObject(macSession)
         }
         .sheet(item: $editorTarget) { target in
             ButtonEditorView(link: link, store: store, button: target.button, isNew: target.isNew)
@@ -133,9 +155,10 @@ struct ContentView: View {
         .onChange(of: tab) { newTab in
             guard !isSplit else { return }
             showKeyboard = false
-            if newTab == 1 { pointerOn = false }   // 게임박스에서는 폰을 움직여도 포인터가 움직이지 않게
-            else { gameEditing = false }
+            if newTab != 0 { pointerOn = false }   // 트랙패드 밖에서는 폰을 움직여도 포인터가 움직이지 않게
+            if newTab != 1 { gameEditing = false }
         }
+        .onChange(of: macVisible) { visible in macSession.setActive(visible) }
         .onChange(of: splitWithTrackpad) { on in
             if !on { tab = 1 }   // 트랙패드 없이 쓰기로 하면 게임박스 화면으로
         }
@@ -175,6 +198,18 @@ struct ContentView: View {
             }
             .tabItem { Label("게임박스", systemImage: "gamecontroller") }
             .tag(1)
+
+            NavigationStack {
+                MacTabView()
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) { MacStatusLabel() }
+                        ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
+                    }
+            }
+            .environmentObject(macSession)
+            .tabItem { Label("맥", systemImage: "desktopcomputer") }
+            .tag(2)
         }
     }
 
@@ -209,6 +244,7 @@ struct ContentView: View {
                     statusLabel
                     gyroButton
                     keyboardButton
+                    macButton
                 }
                 ToolbarItemGroup(placement: trackpadOnRight ? .navigationBarLeading : .navigationBarTrailing) {
                     presetMenu
@@ -292,6 +328,14 @@ struct ContentView: View {
             Image(systemName: "keyboard")
         }
         .accessibilityLabel(showKeyboard ? "키보드 닫기" : "키보드 열기")
+    }
+
+    /// 나란히 보기에는 탭이 없으므로 맥 제어를 시트로 연다
+    private var macButton: some View {
+        Button { showMacSheet = true } label: {
+            Image(systemName: "desktopcomputer")
+        }
+        .accessibilityLabel("맥 제어 열기")
     }
 
     private var addButton: some View {
@@ -452,6 +496,7 @@ struct ContentView: View {
     }
 
     private func setUp() {
+        macSession.setActive(macVisible)
         motion.sensitivity = sensitivity
         let sender = link
         motion.onMove = { dx, dy in sender.send("M \(dx) \(dy)") }

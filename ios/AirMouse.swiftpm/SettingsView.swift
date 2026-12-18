@@ -10,6 +10,8 @@ struct SettingsView: View {
     var gameTab = false
     /// 지금 트랙패드와 게임박스를 나란히 보고 있는지
     var inSplit = false
+    /// 맥 탭에서 열었으면 맥 SSH 설정을 맨 위에 보여 준다
+    var macTab = false
 
     @AppStorage("showTitles") private var showTitles = true
     @AppStorage("lockPaging") private var lockPaging = false
@@ -31,6 +33,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if macTab { macSection }
                 if gameTab { gameBoxSection }
                 connectionSection
                 manualSection
@@ -51,6 +54,8 @@ struct SettingsView: View {
                 } footer: {
                     Text("상단의 자이로 버튼으로도 바로 켜고 끌 수 있어요.")
                 }
+
+                if !macTab { macSection }
             }
             .navigationTitle("설정")
             .navigationBarTitleDisplayMode(.inline)
@@ -63,6 +68,22 @@ struct SettingsView: View {
                 manualHost = link.current?.host ?? ""
                 manualPort = Int(link.port)
             }
+        }
+    }
+
+    private var macSection: some View {
+        Section {
+            NavigationLink {
+                MacSSHSettingsView()
+            } label: {
+                LabeledContent("맥 SSH 접속") {
+                    Text(MacSSHStore.ssh.isComplete ? MacSSHStore.ssh.host : "설정 안 됨")
+                }
+            }
+        } header: {
+            Text("맥 제어")
+        } footer: {
+            Text("맥 탭에서 원격 로그인(SSH)으로 맥의 밝기·볼륨·영상·잠자기를 제어해요.")
         }
     }
 

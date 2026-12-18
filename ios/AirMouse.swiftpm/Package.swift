@@ -10,7 +10,7 @@ import AppleProductTypes
 let package = Package(
     name: "AirMouse",
     platforms: [
-        .iOS("16.0")
+        .iOS("17.0")
     ],
     products: [
         .iOSApplication(
@@ -32,15 +32,25 @@ let package = Package(
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
             ],
             capabilities: [
-                .localNetwork(purposeString: "같은 Wi-Fi에 있는 PC로 마우스 신호를 보내기 위해 필요합니다.", bonjourServiceTypes: []),
+                .localNetwork(purposeString: "같은 Wi-Fi에 있는 PC로 마우스 신호를 보내고, 맥에 SSH로 접속하기 위해 필요합니다.", bonjourServiceTypes: []),
                 .mediaLibrary(purposeString: "게임박스 버튼으로 음악 앱에서 재생 중인 곡을 재생·일시정지하고 넘기기 위해 필요합니다.")
             ],
             additionalInfoPlistContentFilePath: "PresetFileTypes.plist"
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/orlandos-nl/Citadel.git", "0.12.1"..<"1.0.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", "2.81.0"..<"3.0.0"),
+        .package(url: "https://github.com/Wellz26/swift-nio-ssh.git", "0.3.4"..<"0.4.0")
+    ],
     targets: [
         .executableTarget(
             name: "AppModule",
+            dependencies: [
+                .product(name: "Citadel", package: "Citadel"),
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOSSH", package: "swift-nio-ssh")
+            ],
             path: "."
         )
     ]

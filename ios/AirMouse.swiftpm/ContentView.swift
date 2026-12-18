@@ -458,6 +458,29 @@ struct ContentView: View {
                 motion.orientation = orientation
             }
         }
+        .overlay(alignment: .topTrailing) {
+            escButton.padding(10)
+        }
+    }
+
+    /// 트랙패드 오른쪽 위 Esc. PC 키보드의 Esc를 누르고 떼는 것과 같다
+    private var escButton: some View {
+        Button {
+            haptic(.light)
+            let esc = GameAction.key(0x1B, name: "Esc")
+            if let down = esc.command(down: true), let up = esc.command(down: false) {
+                link.send(down)
+                link.send(up)
+                link.send(up)   // 키가 눌린 채 남지 않게 한 번 더 (서버는 중복을 무시)
+            }
+        } label: {
+            Text("esc")
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 56, height: 34)
+                .background(Capsule().fill(Color(.tertiarySystemFill)))
+                .foregroundStyle(.primary)
+        }
+        .accessibilityLabel("Esc 키")
     }
 
     private var statusLabel: some View {

@@ -31,6 +31,9 @@ struct ContentView: View {
     @State private var presetPrompt: PresetPrompt?
     @State private var presetName = ""
     @State private var confirmDeletePreset = false
+    @State private var showPresetImporter = false
+    @State private var pendingImport: GamePreset?     // 받은 파일에서 읽은, 추가 전 프리셋
+    @State private var presetFileError: String?
 
     struct EditorTarget: Identifiable {
         var button: GameButton
@@ -43,6 +46,7 @@ struct ContentView: View {
     // 아이패드 가로: 왼쪽 트랙패드 | 오른쪽 게임박스
     @AppStorage("splitRatio") private var splitRatio = 0.45   // 트랙패드가 차지하는 비율
     @AppStorage("splitWithTrackpad") private var splitWithTrackpad = true   // 설정에서 끌 수 있음
+    @AppStorage("trackpadOnRight") private var trackpadOnRight = false      // 트랙패드를 오른쪽에 둘지
     @State private var dragRatio: Double?                       // 구분선을 끄는 동안의 비율
     @State private var screenSize = CGSize.zero                 // 키보드와 상관없는 전체 크기
 
@@ -67,7 +71,7 @@ struct ContentView: View {
             .ignoresSafeArea(.keyboard)
         )
         .sheet(isPresented: $showSettings) {
-            SettingsView(link: link, store: store, pointerOn: $pointerOn, gameTab: isSplit || tab == 1)
+            SettingsView(link: link, store: store, pointerOn: $pointerOn, gameTab: isSplit || tab == 1, inSplit: isSplit)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -89,6 +93,33 @@ struct ContentView: View {
             Button("삭제", role: .destructive) { store.deleteCurrent() }
         } message: {
             Text("이 프리셋의 버튼도 모두 지워져요.")
+        }
+        .fileImporter(isPresented: $showPresetImporter, allowedContentTypes: [.airMousePreset, .json]) { result in
+            switch result {
+            case .success(let url): openPresetFile(url)
+            case .failure(let error): presetFileError = error.localizedDescription
+            }
+        }
+        // 에어드롭이나 파일 앱에서 프리셋 파일을 열면 여기로 들어온다
+        .onOpenURL(perform: openPresetFile)
+        .alert("프리셋 가져오기",
+               isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
+               presenting: pendingImport) { preset in
+            Button("취소", role: .cancel) {}
+            Button("추가") {
+                store.importPreset(preset)
+                gameEditing = false
+                if !isSplit { tab = 1 }
+            }
+        } message: { preset in
+            Text("'\(preset.name)' 프리셋(버튼 \(preset.buttons.count)개)을 추가할까요? 지금 있는 프리셋은 그대로 남아요.")
+        }
+        .alert("프리셋을 열 수 없어요",
+               isPresented: Binding(get: { presetFileError != nil }, set: { if !$0 { presetFileError = nil } }),
+               presenting: presetFileError) { _ in
+            Button("확인", role: .cancel) {}
+        } message: { message in
+            Text(message)
         }
         .onAppear(perform: setUp)
         .onChange(of: scenePhase) { phase in
@@ -155,22 +186,35 @@ struct ContentView: View {
                 let available = max(geo.size.width - Self.handleWidth, 1)
                 let ratio = dragRatio ?? splitRatio
                 HStack(spacing: 0) {
-                    trackpadPane
-                        .frame(width: available * ratio)
-                    splitHandle(available: available)
-                    gameBoxPane
-                        .frame(width: available * (1 - ratio))
+                    if trackpadOnRight {
+                        gameBoxPane
+                            .frame(width: available * (1 - ratio))
+                        splitHandle(available: available)
+                        trackpadPane
+                            .frame(width: available * ratio)
+                    } else {
+                        trackpadPane
+                            .frame(width: available * ratio)
+                        splitHandle(available: available)
+                        gameBoxPane
+                            .frame(width: available * (1 - ratio))
+                    }
                 }
             }
             .coordinateSpace(name: "split")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { statusLabel }
-                ToolbarItem(placement: .navigationBarLeading) { gyroButton }
-                ToolbarItem(placement: .navigationBarLeading) { keyboardButton }
-                ToolbarItem(placement: .navigationBarTrailing) { presetMenu }
-                ToolbarItem(placement: .navigationBarTrailing) { addButton }
-                ToolbarItem(placement: .navigationBarTrailing) { editButton }
+                // 각 화면의 버튼은 그 화면 위쪽에 둔다
+                ToolbarItemGroup(placement: trackpadOnRight ? .navigationBarTrailing : .navigationBarLeading) {
+                    statusLabel
+                    gyroButton
+                    keyboardButton
+                }
+                ToolbarItemGroup(placement: trackpadOnRight ? .navigationBarLeading : .navigationBarTrailing) {
+                    presetMenu
+                    addButton
+                    editButton
+                }
                 ToolbarItem(placement: .navigationBarTrailing) { settingsButton }
             }
         }
@@ -201,7 +245,8 @@ struct ContentView: View {
                     .onChanged { value in
                         if dragRatio == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
                         let x = value.location.x - Self.handleWidth / 2
-                        dragRatio = min(max(Double(x / available), 0.2), 0.8)
+                        let left = Double(x / available)   // 왼쪽 화면이 차지하는 비율
+                        dragRatio = min(max(trackpadOnRight ? 1 - left : left, 0.2), 0.8)
                     }
                     .onEnded { _ in
                         if let ratio = dragRatio { splitRatio = ratio }
@@ -293,6 +338,16 @@ struct ContentView: View {
             } label: {
                 Label("복제", systemImage: "plus.square.on.square")
             }
+            Divider()
+            Button(action: sharePreset) {
+                Label("공유 (에어드롭·파일 저장)", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                showPresetImporter = true
+            } label: {
+                Label("파일에서 가져오기", systemImage: "square.and.arrow.down")
+            }
+            Divider()
             Button(role: .destructive) {
                 confirmDeletePreset = true
             } label: {
@@ -308,6 +363,22 @@ struct ContentView: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.primary)
             .frame(maxWidth: labelWidth + 20, alignment: .leading)
+        }
+    }
+
+    private func sharePreset() {
+        do {
+            PresetFile.share(try PresetFile.write(store.current))
+        } catch {
+            presetFileError = error.localizedDescription
+        }
+    }
+
+    private func openPresetFile(_ url: URL) {
+        do {
+            pendingImport = try PresetFile.read(url)
+        } catch {
+            presetFileError = error.localizedDescription
         }
     }
 

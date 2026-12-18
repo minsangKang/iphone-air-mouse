@@ -8,10 +8,13 @@ struct SettingsView: View {
     @Binding var pointerOn: Bool
     /// 게임박스 탭에서 열었으면 게임박스 설정을 맨 위에 보여 준다
     var gameTab = false
+    /// 지금 트랙패드와 게임박스를 나란히 보고 있는지
+    var inSplit = false
 
     @AppStorage("showTitles") private var showTitles = true
     @AppStorage("lockPaging") private var lockPaging = false
     @AppStorage("splitWithTrackpad") private var splitWithTrackpad = true
+    @AppStorage("trackpadOnRight") private var trackpadOnRight = false
 
     @AppStorage("sensitivity") private var sensitivity = 900.0
     @AppStorage("trackpadSpeed") private var trackpadSpeed = 2.0
@@ -63,10 +66,21 @@ struct SettingsView: View {
         }
     }
 
+    /// 가로 화면 나란히 보기 설정을 보여 줄지 (아이패드, 또는 지금 나란히 보고 있는 큰 아이폰)
+    private var showSplitOptions: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad || inSplit
+    }
+
     private var gameBoxSection: some View {
         Section {
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            if showSplitOptions {
                 Toggle("가로 화면에서 트랙패드 함께 쓰기", isOn: $splitWithTrackpad)
+                if splitWithTrackpad {
+                    Picker("트랙패드 위치", selection: $trackpadOnRight) {
+                        Text("왼쪽").tag(false)
+                        Text("오른쪽").tag(true)
+                    }
+                }
             }
             Toggle("타이틀 표시", isOn: $showTitles)
             Toggle("페이지 넘김 잠금", isOn: $lockPaging)
@@ -78,7 +92,7 @@ struct SettingsView: View {
         } header: {
             Text("게임박스 · \(store.current.name)")
         } footer: {
-            Text(UIDevice.current.userInterfaceIdiom == .pad
+            Text(showSplitOptions
                  ? "가로 화면에서 트랙패드를 끄면 게임박스만 크게 보여요. 행·열·간격·아이콘 크기는 프리셋마다 따로 저장돼요. 페이지 넘김을 잠그면 버튼을 누른 채 손가락이 밀려도 페이지가 넘어가지 않아요."
                  : "행·열·간격·아이콘 크기는 프리셋마다 따로 저장돼요. 페이지 넘김을 잠그면 버튼을 누른 채 손가락이 밀려도 페이지가 넘어가지 않아요.")
         }

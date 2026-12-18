@@ -190,6 +190,28 @@ final class GameBoxStore: ObservableObject {
         currentID = copy.id
     }
 
+    /// 다른 기기에서 받은 프리셋을 새 프리셋으로 추가한다. 이름이 겹치면 뒤에 숫자를 붙인다.
+    func importPreset(_ preset: GamePreset) {
+        var copy = preset
+        copy.id = UUID()
+        copy.buttons = copy.buttons.map { var b = $0; b.id = UUID(); return b }
+        copy.rows = max(copy.rows, 1)
+        copy.columns = max(copy.columns, 1)
+        copy.normalize()
+
+        let base = copy.name.trimmingCharacters(in: .whitespaces).isEmpty ? "가져온 프리셋" : copy.name
+        var name = base
+        var number = 2
+        while presets.contains(where: { $0.name == name }) {
+            name = "\(base) \(number)"
+            number += 1
+        }
+        copy.name = name
+
+        presets.append(copy)
+        currentID = copy.id
+    }
+
     func renameCurrent(to name: String) {
         current.name = name
     }

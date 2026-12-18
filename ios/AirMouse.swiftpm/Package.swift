@@ -34,7 +34,8 @@ let package = Package(
             capabilities: [
                 .localNetwork(purposeString: "같은 Wi-Fi에 있는 PC로 마우스 신호를 보내기 위해 필요합니다.", bonjourServiceTypes: []),
                 .mediaLibrary(purposeString: "게임박스 버튼으로 음악 앱에서 재생 중인 곡을 재생·일시정지하고 넘기기 위해 필요합니다.")
-            ]
+            ],
+            additionalInfoPlistContentFilePath: "PresetFileTypes.plist"
         )
     ],
     targets: [

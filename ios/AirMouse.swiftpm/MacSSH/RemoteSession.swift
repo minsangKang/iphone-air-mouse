@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 enum ConnectionStatus: Equatable {
     case notConfigured
@@ -24,6 +25,11 @@ final class RemoteSession: ObservableObject {
     private var backend: SSHBackend?
     private var isActive = false
     private var wakeTask: Task<Void, Never>?
+
+    /// 방금 바꾼 값. 5초마다 읽어 오는 상태가 명령이 실행되기 전 값이면 슬라이더가 되돌아갔다
+    /// 다시 오는 일이 생겨서, 바꾼 뒤 잠시 동안은 맥에서 읽은 값보다 이 값을 우선한다.
+    private var recent: [String: (value: Double, until: Date)] = [:]
+    private static let holdTime: TimeInterval = 4
 
     init() {
         status = isConfigured ? .connecting : .notConfigured
@@ -68,7 +74,7 @@ final class RemoteSession: ObservableObject {
             if let info = state.wakeInfo { MacSSHStore.setWakeInfo(info, for: host) }
             Task { @MainActor in
                 guard let self, self.status != .asleep else { return }
-                self.state = state
+                self.state = self.keepingRecentChanges(state)
             }
         }
         backend.onStatus = { [weak self] status in
@@ -91,9 +97,24 @@ final class RemoteSession: ObservableObject {
     }
 
     func send(_ command: RemoteCommand) {
+        // 버튼으로 보내는 명령은 눌렀다는 느낌을 준다 (슬라이더처럼 계속 들어오는 값은 제외)
+        switch command {
+        case .setBrightness, .setVolume: break
+        case .sleepNow: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         applyOptimistically(command)
         backend?.send(command)
         if case .sleepNow = command { markAsleep() }
+    }
+
+    /// 볼륨을 1 단위로 올리고 내린다. 꾹 누를 때 계속 불리므로 매번 지금 값(방금 바꾼 값 포함)에서 계산한다
+    func stepVolume(by step: Int) {
+        guard let volume = state?.volume else { return }
+        let current = Int((volume * 100).rounded())
+        let next = min(max(current + step, 0), 100)
+        guard next != current else { return }
+        send(.setVolume(Double(next) / 100))
     }
 
     // MARK: - 전원
@@ -113,6 +134,7 @@ final class RemoteSession: ObservableObject {
     /// 깨우기 신호를 몇 번 보내면서 다시 연결될 때까지 기다린다 (최대 약 40초)
     func wake() {
         guard isConfigured else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         cancelWake()
         if let backend { backend.start() } else { reload() }
         isWaking = true
@@ -138,8 +160,41 @@ final class RemoteSession: ObservableObject {
         isWaking = false
     }
 
+    private func remember(_ key: String, _ value: Double) {
+        recent[key] = (value, Date().addingTimeInterval(Self.holdTime))
+    }
+
+    private func recentValue(_ key: String) -> Double? {
+        guard let entry = recent[key] else { return nil }
+        if entry.until < Date() {
+            recent[key] = nil
+            return nil
+        }
+        return entry.value
+    }
+
+    /// 맥에서 읽은 상태에 방금 바꾼 값을 덮어쓴다
+    private func keepingRecentChanges(_ state: RemoteState) -> RemoteState {
+        var state = state
+        if let volume = recentValue("volume") { state.volume = volume }
+        if let muted = recentValue("mute") { state.muted = muted == 1 }
+        for index in state.displays.indices {
+            if let brightness = recentValue("brightness.\(state.displays[index].id)") {
+                state.displays[index].brightness = brightness
+            }
+        }
+        return state
+    }
+
     /// 슬라이더가 서버 응답을 기다리지 않고 바로 반응하도록 로컬 상태를 먼저 바꾼다.
     private func applyOptimistically(_ command: RemoteCommand) {
+        switch command {
+        case let .setBrightness(id, value): remember("brightness.\(id)", value)
+        case let .setVolume(value): remember("volume", value)
+        case let .setMute(value): remember("mute", value ? 1 : 0)
+        default: break
+        }
+
         guard var state else { return }
         switch command {
         case let .setBrightness(id, value):

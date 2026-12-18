@@ -5,10 +5,20 @@ struct MacControlView: View {
 
     var body: some View {
         List {
-            statusSection
+            // 연결됨은 좌상단에 보이므로, 연결이 안 될 때만 이유와 다시 연결 버튼을 보여 준다
+            if !session.status.isConnected || session.isWaking {
+                statusSection
+            } else if session.state?.wakeOnNetwork == false {
+                Section {
+                    Label("맥의 시스템 설정 → 에너지에서 '네트워크 접근 시 깨우기'를 켜야 잠든 맥을 깨울 수 있어요.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if let state = session.state {
-                displaySection(state)
                 volumeSection(state)
+                displaySection(state)
                 mediaSection
             }
         }
@@ -34,11 +44,10 @@ struct MacControlView: View {
                 if session.isWaking { ProgressView() }
             }
             if isFailed, !session.isWaking {
-                Button("다시 연결") { session.reload() }
-            }
-        } footer: {
-            if session.state?.wakeOnNetwork == false {
-                Text("맥의 시스템 설정 → 에너지에서 '네트워크 접근 시 깨우기'를 켜야 잠든 맥을 깨울 수 있어요.")
+                Button("다시 연결") {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    session.reload()
+                }
             }
         }
     }
@@ -94,6 +103,21 @@ struct MacControlView: View {
 
     // MARK: - 볼륨
 
+    /// 볼륨을 1씩 바꾸는 버튼. 꾹 누르고 있으면 0.15초마다 계속 바뀐다
+    private func stepButton(_ title: String, icon: String, volume: Double, by step: Int) -> some View {
+        let current = Int((volume * 100).rounded())
+        let atLimit = step < 0 ? current <= 0 : current >= 100
+        return RepeatButton(title: title) {
+            session.stepVolume(by: step)
+        } label: {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color(.tertiarySystemFill)))
+                .foregroundStyle(atLimit ? Color.secondary : Color.accentColor)
+        }
+    }
+
     private func volumeSection(_ state: RemoteState) -> some View {
         Section {
             if let volume = state.volume {
@@ -110,6 +134,8 @@ struct MacControlView: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .frame(width: 32, alignment: .trailing)
+                    stepButton("볼륨 1 낮추기", icon: "minus", volume: volume, by: -1)
+                    stepButton("볼륨 1 높이기", icon: "plus", volume: volume, by: 1)
                 }
             } else {
                 Text("현재 출력 장치는 볼륨을 조절할 수 없어요").foregroundStyle(.secondary)
@@ -225,17 +251,19 @@ struct MacTabView: View {
     }
 }
 
-/// 상단 왼쪽: SSH 연결 상태 점 + 맥 이름
+/// 상단 왼쪽: SSH 연결 상태 점 + 상태 문구 (연결됨, 연결 중… 등)
 struct MacStatusLabel: View {
     @EnvironmentObject private var session: RemoteSession
 
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(session.status.color).frame(width: 8, height: 8)
-            Text(session.state?.macName ?? (session.isWaking ? "깨우는 중…" : session.status.title))
+            Text(session.isWaking ? "깨우는 중…" : session.status.title)
         }
         .font(.subheadline)
-        .lineLimit(1)
+        .foregroundStyle(.primary)
+        .fixedSize()   // 짧은 문구라 줄이지 않고 다 보여 준다
+        .accessibilityElement(children: .combine)
     }
 
 }
@@ -277,6 +305,7 @@ struct MacPowerButton: View {
                     Label("화면 켜기", systemImage: "display")
                 }
                 Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     showSchedule = true
                 } label: {
                     if let scheduled = session.state?.scheduledSleep {
@@ -350,6 +379,7 @@ struct SleepScheduleSheet: View {
                 HStack(spacing: 8) {
                     ForEach([15, 30, 60, 120], id: \.self) { minutes in
                         Button(minutes < 60 ? "\(minutes)분 뒤" : "\(minutes / 60)시간 뒤") {
+                            UISelectionFeedbackGenerator().selectionChanged()
                             pickedTime = Date().addingTimeInterval(Double(minutes) * 60 + 30)
                         }
                         .buttonStyle(.bordered)
@@ -392,5 +422,50 @@ struct SleepScheduleSheet: View {
         let hours = minutes / 60, rest = minutes % 60
         let time = hours > 0 ? (rest > 0 ? "\(hours)시간 \(rest)분" : "\(hours)시간") : "\(rest)분"
         return "\(time) 뒤에 잠들어요"
+    }
+}
+
+/// 누르면 한 번, 꾹 누르고 있으면 0.25초 뒤부터 0.15초마다 반복 실행하는 버튼
+struct RepeatButton<Label: View>: View {
+    let title: String
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    @State private var pressing = false
+    @State private var timer: Timer?
+
+    var body: some View {
+        label()
+            .opacity(pressing ? 0.5 : 1)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !pressing else { return }
+                        pressing = true
+                        fire()
+                        // 한 번 누르기와 구분되게 0.25초 뒤부터 반복
+                        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { _ in
+                            timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in fire() }
+                        }
+                    }
+                    .onEnded { _ in stop() }
+            )
+            .onDisappear(perform: stop)
+            .accessibilityElement()
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
+    }
+
+    private func fire() {
+        UISelectionFeedbackGenerator().selectionChanged()
+        action()
+    }
+
+    private func stop() {
+        pressing = false
+        timer?.invalidate()
+        timer = nil
     }
 }
